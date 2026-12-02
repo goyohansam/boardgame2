@@ -1,31 +1,44 @@
 // 앱을 처음 실행할 때 넣는 초기 데이터. 모두 교사 화면에서 고칠 수 있다.
 
-const GAME_NAMES = [
-  '픽토매니아', '저스트원', '라보카', '나라비', '카훗', '반디도', '딕싯', '블리츠',
-  '더마인드', '마음의실타래', '하나비', '매직메이즈', '러브레터', '노터치크라켄', '나나', '펭귄파티',
-  '플립7', '캔트스탑', '페이퍼사파리', '야단법석 달리기', '꼬치의 달인', '타코캣고트피자', '독수리 눈치싸움', '라스베가스',
-  '카르카손', '달무티', '너도나도파티', '텔레스트레이션', '재치와눈치', '한밤의늑대인간', '사보타지', '스트림스'
+// 2027학년도 운영 계획의 묶음 순서. 배열 순서가 곧 게임이 열리는 순서다.
+const PLAN = [
+  ['시작', ['스트림스']],
+  ['분단 순환', ['텔레스트레이션', '너도?나도!파티', '저스트원']],
+  ['순환 A', ['더마인드', '마음의 실타래', '반디도']],
+  ['순환 B', ['나라비', '카훗', '하나비', '다빈치코드', '라온', '페이퍼사파리']],
+  ['순환 C', ['플립7', '픽토매니아', '라보카', '매직메이즈', '딕싯', '재치와눈치']],
+  ['보상 오픈 1', ['한밤의 늑대인간', '노터치크라켄', '사보타지']],
+  ['보상 오픈 2', ['스카우트', '펭귄파티', '나나', '러브레터', '캔트스탑', '야단법석 달리기', '우노', '도블', '블리츠']]
 ];
+// 운영 계획에 들어가지 않은 게임. 숨김으로 넣어 두고, 필요하면 교사 화면에서 다시 보이게 한다.
+const EXTRA = ['꼬치의 달인', '타코캣고트피자', '독수리 눈치싸움', '라스베가스', '카르카손', '달무티'];
 
-const ALWAYS_NAMES = ['우노', '젠가', '체스', '바둑(오목)', '퀵소', '쿼리도', '라온', '다빈치코드', '공기놀이', '실뜨기'];
+// 쉬는 시간과 점심시간에 하는 놀이
+const ALWAYS_NAMES = ['공기놀이', '제기차기', '실뜨기', '체스', '바둑(오목)', '퀵소', '쿼리도', '젠가'];
 
 const STUDENT_NOS = [
   ...Array.from({ length: 13 }, (_, i) => i + 1),
   ...Array.from({ length: 13 }, (_, i) => i + 31)
 ];
 
-export const newGame = (id, name, i = 0) => ({
-  id, name, status: 'locked', held: false, openedAt: null, completedAt: null,
-  youtubeUrl: '', videoVisible: true, color: i % 5, icon: i % 8, hidden: false,
+export const newGame = (id, name, i = 0, group = '', hidden = false) => ({
+  id, name, group, status: 'locked', held: false, openedAt: null, completedAt: null,
+  youtubeUrl: '', videoVisible: true, color: i % 5, icon: i % 8, hidden,
   done: [], passed: []
 });
 
 export const newAlways = (id, name) => ({ id, name, youtubeUrl: '', videoVisible: true });
 
-export const seedGames = () => ({
-  list: GAME_NAMES.map((name, i) => newGame('g' + String(i + 1).padStart(2, '0'), name, i)),
-  always: ALWAYS_NAMES.map((name, i) => newAlways('a' + String(i + 1).padStart(2, '0'), name))
-});
+export const seedGames = () => {
+  const rows = [
+    ...PLAN.flatMap(([group, names]) => names.map(name => [name, group, false])),
+    ...EXTRA.map(name => [name, '예비', true])
+  ];
+  return {
+    list: rows.map(([name, group, hidden], i) => newGame('g' + String(i + 1).padStart(2, '0'), name, i, group, hidden)),
+    always: ALWAYS_NAMES.map((name, i) => newAlways('a' + String(i + 1).padStart(2, '0'), name))
+  };
+};
 
 export const seedStudents = () => ({
   list: STUDENT_NOS.map(no => ({ no, name: '', pin: '0000', excluded: false }))
@@ -34,7 +47,7 @@ export const seedStudents = () => ({
 export const seedConfig = () => ({
   appName: '보드게임 탐험대',
   teacherCode: '2026',
-  concurrentCount: 3,
+  concurrentCount: 1, // 첫 주는 스트림스 하나로 시작. 묶음에 맞춰 교사가 올린다
   autoOpen: true,
   weeklyStars: [],
   pledgesMind: [

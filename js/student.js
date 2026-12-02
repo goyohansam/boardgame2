@@ -200,7 +200,7 @@ VIEWS.home = () => {
     </section>
 
     <section>
-      <div class="sec-head"><h2>언제나 놀이</h2><span>열린 게임 자리가 없으면 여기서 골라요. 누르면 설명 영상을 볼 수 있어요</span></div>
+      <div class="sec-head"><h2>쉬는 시간 놀이</h2><span>쉬는 시간과 점심시간에는 이 놀이를 해요. 누르면 설명 영상을 볼 수 있어요</span></div>
       <div class="chips">${always().map(x =>
         `<button class="chip-btn green" data-act="always" data-id="${x.id}">${x.videoVisible && L.parseYouTube(x.youtubeUrl) ? icon('play', 18) : ''}${esc(x.name)}</button>`).join('')}</div>
     </section>
@@ -250,7 +250,7 @@ MODALS.always = m => {
   return `<div class="sheet" role="dialog" aria-label="${esc(x.name)}">
     <header class="sheet-head"><h2>${esc(x.name)}</h2><button class="btn white sm" data-act="closeModal">닫기</button></header>
     ${has ? videoBlock(x, m) : '<div class="video-empty">설명 영상이 아직 없어요. 규칙을 아는 친구에게 물어봐요.</div>'}
-    <p class="muted">언제나 놀이도 오늘의 약속을 지키며 해요. 리뷰는 쓰지 않아도 돼요.</p>
+    <p class="muted">쉬는 시간 놀이도 오늘의 약속을 지키며 해요. 리뷰는 쓰지 않아도 돼요.</p>
   </div>`;
 };
 

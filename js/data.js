@@ -131,6 +131,44 @@ export const updateConfig = fn => mutate(d => fn(d.cfg));
 export const updateGames = fn => mutate(d => fn(d.games));
 export const updateStudents = fn => mutate(d => fn(d.students.list));
 
+// 이름을 비교할 때 띄어쓰기와 문장부호는 무시한다('너도나도파티' = '너도?나도!파티').
+const norm = s => String(s || '').replace(/[^0-9A-Za-z가-힣]/g, '');
+
+/**
+ * 게임 목록을 기본 순서(seed.js의 운영 계획)로 맞춘다. 이미 쓰고 있는 데이터를 지우지 않는다.
+ * - 이름이 같은 게임은 영상 주소·리뷰 기록·열림 상태를 그대로 두고 순서와 묶음만 바꾼다.
+ * - 새 게임은 추가하고, 계획에 없는 게임은 아직 열지 않았을 때만 숨긴다.
+ * - 교사가 따로 추가한 게임과 놀이는 뒤에 그대로 둔다.
+ */
+export function applyDefaultGames() {
+  return mutate(d => {
+    const seed = seedGames(), old = d.games.list, oldAlways = d.games.always || [];
+    let n = 0;
+    const fresh = prefix => `${prefix}${Date.now().toString(36)}${(n++).toString(36)}`;
+    const used = new Set();
+    const list = seed.list.map(sg => {
+      const ex = old.find(g => !used.has(g.id) && norm(g.name) === norm(sg.name));
+      if (ex) {
+        used.add(ex.id);
+        const untouched = ex.status !== 'open' && !ex.done.length && !ex.passed.length;
+        return { ...ex, name: sg.name, group: sg.group, hidden: untouched ? sg.hidden : ex.hidden };
+      }
+      // 언제나 놀이에 있던 게임이 탐험 게임으로 옮겨 오면 영상 주소를 가져온다.
+      const from = oldAlways.find(x => norm(x.name) === norm(sg.name));
+      return { ...sg, id: fresh('g'), youtubeUrl: from ? from.youtubeUrl : '', videoVisible: from ? from.videoVisible : true };
+    });
+    d.games.list = [...list, ...old.filter(g => !used.has(g.id))];
+    const inList = new Set(d.games.list.map(g => norm(g.name)));
+    const usedAlways = new Set();
+    const always = seed.always.map(sa => {
+      const ex = oldAlways.find(x => !usedAlways.has(x.id) && norm(x.name) === norm(sa.name));
+      if (ex) { usedAlways.add(ex.id); return { ...ex, name: sa.name }; }
+      return { ...sa, id: fresh('a') };
+    });
+    d.games.always = [...always, ...oldAlways.filter(x => !usedAlways.has(x.id) && !inList.has(norm(x.name)))];
+  });
+}
+
 // 리뷰·약속 기록과 진행 상태를 지운다. 게임 목록·영상 주소·명단·설정은 남긴다.
 export async function resetProgress() {
   await A.deleteAll('reviews');

@@ -142,9 +142,10 @@ TAB.games = () => {
     <p class="muted">아직 전원이 끝내지 않은 열린 게임이 이 개수가 되도록 순서대로 엽니다. 한 번 열린 게임은 다시 잠기지 않고 쌓입니다. 개수를 올리면 바로 더 열려요.</p>
   </section>
   <section class="panel"><h2>탐험 게임 <span class="muted">${games().length}종</span></h2>
-    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>이름</th><th>상태</th><th>참여</th><th>설명 영상 주소 (유튜브)</th><th>영상 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
+    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>설명 영상 주소 (유튜브)</th><th>영상 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
     ${list.map((g, i) => `<tr class="${g.hidden ? 'off' : ''}">
       <td class="nowrap">${i + 1} <button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}>${icon('up', 16)}</button><button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="1" aria-label="아래로" ${i === list.length - 1 ? 'disabled' : ''}>${icon('down', 16)}</button></td>
+      <td class="nowrap muted">${esc(g.group || '')}</td>
       <td><input class="field sm" value="${esc(g.name)}" data-ch="gName" data-id="${g.id}" aria-label="게임 이름"></td>
       <td class="nowrap">${g.hidden ? '숨김' : g.status === 'open' ? (g.completedAt ? '<span class="tagp done">전원 완료</span>' : '<span class="tagp open">열림</span>') : `<span class="tagp">잠김${g.held ? '(직접)' : ''}</span>`}</td>
       <td class="nowrap">${g.status === 'open' ? `${L.countIn(g, a)}/${a.length}` : ''}</td>
@@ -157,7 +158,7 @@ TAB.games = () => {
     </tbody></table></div>
     <div class="form-row"><input id="gNew" class="field sm" placeholder="새 게임 이름" data-enter="gAdd" aria-label="새 게임 이름"><button class="btn primary sm" data-act="gAdd">게임 추가</button></div>
   </section>
-  <section class="panel"><h2>언제나 놀이 <span class="muted">${always().length}종</span></h2>
+  <section class="panel"><h2>쉬는 시간 놀이 <span class="muted">${always().length}종</span></h2>
     <div class="scroll"><table class="tbl games"><thead><tr><th>이름</th><th>설명 영상 주소 (유튜브)</th><th>영상 공개</th><th></th><th>지우기</th></tr></thead><tbody>
     ${always().map(x => `<tr>
       <td><input class="field sm" value="${esc(x.name)}" data-ch="aName" data-id="${x.id}" aria-label="놀이 이름"></td>
@@ -396,6 +397,10 @@ TAB.settings = () => {
     <div class="form-row"><label>앱 이름 <input class="field sm" value="${esc(c.appName)}" maxlength="20" data-ch="cfgName"></label>
       <label>선생님 인증번호 <input class="field sm pin" value="${esc(c.teacherCode)}" maxlength="12" data-ch="cfgCode"></label></div>
   </section>
+  <section class="panel"><h2>게임 순서</h2>
+    <p class="muted">탐험 게임과 쉬는 시간 놀이를 기본 운영 계획 순서로 맞춰요. 이름이 같은 게임은 영상 주소, 리뷰 기록, 열림 상태를 그대로 두고 순서만 바뀌어요. 계획에 없는 게임은 아직 열지 않았을 때만 숨김으로 바뀌어요.</p>
+    <button class="btn white" data-act="orderAsk">기본 순서로 맞추기</button>
+  </section>
   <section class="panel"><h2>초기화</h2>
     <p class="muted">리뷰, 약속 기록, 진행 상태를 모두 지워요. 게임 목록, 영상 주소, 명단, 문구는 남아요.</p>
     <button class="btn danger" data-act="resetAsk">진행 상태 초기화</button>
@@ -420,6 +425,18 @@ CH.cfgCode = el => {
   const v = el.value.trim();
   if (!v) { toast('인증번호를 비울 수 없어요'); return render(true); }
   return D.updateConfig(c => { c.teacherCode = v; }).then(() => toast('인증번호를 바꿨어요'));
+};
+
+ACT.orderAsk = () => openModal({ type: 'orderConfirm' });
+MODALS.orderConfirm = () => `<div class="sheet narrow" role="dialog" aria-label="게임 순서 맞추기">
+  <h2>기본 순서로 맞출까요?</h2>
+  <p class="muted">리뷰와 진행 기록은 지워지지 않아요. 게임 순서와 묶음, 쉬는 시간 놀이 목록이 바뀌어요.</p>
+  <div class="row8"><button class="btn white" data-act="closeModal">취소</button><button class="btn primary" data-act="orderGo">맞추기</button></div>
+</div>`;
+ACT.orderGo = async () => {
+  closeModal();
+  await D.applyDefaultGames();
+  toast('게임 순서를 기본 순서로 맞췄어요');
 };
 
 ACT.resetAsk = () => openModal({ type: 'confirm', step: 1 });
