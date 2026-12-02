@@ -1,0 +1,144 @@
+// 앱의 데이터 동작. 저장소 어댑터(Firestore 또는 연습 모드) 위에서 같은 규칙으로 돈다.
+//
+// 문서 구성
+//   app/config    앱 설정(인증번호, 동시 진행 개수, 약속 문구, 평가 문항 …)
+//   app/games     { list: 탐험 게임 배열(순서 = 배열 순서), always: 언제나 놀이 배열 }
+//   app/students  { list: 학생 배열 }
+//   reviews/{gameId}_{번호}            첫 리뷰
+//   reviews/{gameId}_{번호}_{시각}     추가 리뷰('또 했어요')
+//   pledges/{날짜}_{번호}              하루 한 번 약속 확인 기록
+//
+// 게임 상태를 문서 하나(app/games)에 모아 두어, 리뷰 제출과 '다음 게임 열기'가
+// 한 트랜잭션에서 처리되고 학생 기기는 문서 하나만 구독하면 된다.
+import * as L from './logic.js';
+import { seedConfig, seedGames, seedStudents } from './seed.js';
+
+const P = { cfg: 'app/config', games: 'app/games', students: 'app/students' };
+let A = null;
+
+export const state = { cfg: null, games: null, students: null };
+const listeners = new Set();
+export const onChange = fn => { listeners.add(fn); };
+
+export async function init(adapter) {
+  A = adapter;
+  // 처음 실행이면 초기 데이터를 넣는다.
+  await A.runTx(async t => {
+    const c = await t.get(P.cfg), g = await t.get(P.games), s = await t.get(P.students);
+    if (c && g && s) return;
+    const cfg = c || seedConfig(), games = g || seedGames(), students = s || seedStudents();
+    if (!g) L.recompute(games.list, students.list, cfg);
+    if (!c) t.set(P.cfg, cfg);
+    if (!g) t.set(P.games, games);
+    if (!s) t.set(P.students, students);
+  });
+  await new Promise((resolve, reject) => {
+    let ready = false;
+    const got = key => value => {
+      if (value == null) return;
+      state[key] = value;
+      if (state.cfg && state.games && state.students) {
+        if (!ready) { ready = true; resolve(); }
+        else listeners.forEach(fn => fn(key));
+      }
+    };
+    A.watchDoc(P.cfg, got('cfg'), reject);
+    A.watchDoc(P.games, got('games'), reject);
+    A.watchDoc(P.students, got('students'), reject);
+  });
+}
+
+/**
+ * 설정·게임·학생 문서를 읽고, fn으로 고친 뒤, 완료 판정과 자동 열림을 다시 계산해 저장한다.
+ * 바뀐 문서만 쓴다. fn 안에서는 t.set으로 다른 문서(리뷰 등)도 함께 쓸 수 있다.
+ */
+export function mutate(fn) {
+  return A.runTx(async t => {
+    const d = { cfg: await t.get(P.cfg), games: await t.get(P.games), students: await t.get(P.students) };
+    const before = { cfg: JSON.stringify(d.cfg), games: JSON.stringify(d.games), students: JSON.stringify(d.students) };
+    const result = fn(d, t);
+    L.recompute(d.games.list, d.students.list, d.cfg);
+    for (const k of ['cfg', 'games', 'students']) {
+      if (JSON.stringify(d[k]) !== before[k]) t.set(P[k], d[k]);
+    }
+    return result;
+  });
+}
+
+const findGame = (d, id) => d.games.list.find(g => g.id === id);
+
+// ───────── 학생 ─────────
+
+export function submitReview(r) {
+  return mutate((d, t) => {
+    const g = findGame(d, r.gameId);
+    if (!g || g.hidden || g.status !== 'open') throw new Error('game-closed');
+    const now = Date.now();
+    const isFirst = !g.done.includes(r.studentNo);
+    const id = isFirst ? `${r.gameId}_${r.studentNo}` : `${r.gameId}_${r.studentNo}_${now}`;
+    const doc = { ...r, id, isFirst, canceled: false, praiseHidden: false, createdAt: now, date: L.todayKey() };
+    t.set('reviews/' + id, doc);
+    if (isFirst) {
+      g.done.push(r.studentNo);
+      g.passed = g.passed.filter(n => n !== r.studentNo); // 패스였다면 리뷰로 바뀐다
+    }
+    return doc;
+  });
+}
+
+const live = rows => rows.filter(r => !r.canceled).sort((a, b) => b.createdAt - a.createdAt);
+export const myReviews = async no => live(await A.queryEq('reviews', 'studentNo', no));
+export const praiseFor = async no => live(await A.queryEq('reviews', 'praiseTo', no)).filter(r => !r.praiseHidden);
+
+export const getPledge = (date, no) => A.getDoc(`pledges/${date}_${no}`);
+export function setPledge(date, no, text) {
+  const doc = { date, studentNo: no, text, agreedAt: Date.now() };
+  return A.setDoc(`pledges/${date}_${no}`, doc).then(() => doc);
+}
+
+// ───────── 교사 ─────────
+
+export const allReviews = async () => (await A.getAll('reviews')).sort((a, b) => b.createdAt - a.createdAt);
+export const getReview = id => A.getDoc('reviews/' + id);
+export const pledgesOn = date => A.queryEq('pledges', 'date', date);
+
+export function cancelReview(review) {
+  return mutate((d, t) => {
+    t.set('reviews/' + review.id, { ...review, canceled: true });
+    if (review.isFirst) {
+      const g = findGame(d, review.gameId);
+      if (g) g.done = g.done.filter(n => n !== review.studentNo);
+    }
+  });
+}
+
+export const setPraiseHidden = (review, hidden) =>
+  A.setDoc('reviews/' + review.id, { ...review, praiseHidden: hidden });
+
+// 결석 패스 주기(on=true)와 취소(on=false). 이미 리뷰를 낸 학생에게는 패스를 주지 않는다.
+export function setPass(gameIds, no, on) {
+  return mutate(d => {
+    for (const id of gameIds) {
+      const g = findGame(d, id);
+      if (!g) continue;
+      g.passed = g.passed.filter(n => n !== no);
+      if (on && !g.done.includes(no)) g.passed.push(no);
+    }
+  });
+}
+
+export const updateConfig = fn => mutate(d => fn(d.cfg));
+export const updateGames = fn => mutate(d => fn(d.games));
+export const updateStudents = fn => mutate(d => fn(d.students.list));
+
+// 리뷰·약속 기록과 진행 상태를 지운다. 게임 목록·영상 주소·명단·설정은 남긴다.
+export async function resetProgress() {
+  await A.deleteAll('reviews');
+  await A.deleteAll('pledges');
+  await mutate(d => {
+    d.cfg.weeklyStars = [];
+    d.games.list.forEach(g => {
+      g.status = 'locked'; g.held = false; g.openedAt = null; g.completedAt = null; g.done = []; g.passed = [];
+    });
+  });
+}
