@@ -2,7 +2,7 @@
 import { S, VIEWS, MODALS, ACT, CH, $, esc, icon, render, renderModal, openModal, closeModal, go, toast, fail } from './ui.js';
 import * as D from './data.js';
 import * as L from './logic.js';
-import { cfg, allGames, games, openGames, game, always, students, active, student, label } from './sel.js';
+import { cfg, allGames, games, openGames, game, always, students, active, student, label, groupNames, groupOf } from './sel.js';
 import { newGame, newAlways } from './seed.js';
 import { enter, logo } from './student.js';
 
@@ -147,7 +147,7 @@ TAB.games = () => {
     <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
     ${list.map((g, i) => `<tr class="${g.hidden ? 'off' : ''}">
       <td class="nowrap">${i + 1} <button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}>${icon('up', 16)}</button><button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="1" aria-label="아래로" ${i === list.length - 1 ? 'disabled' : ''}>${icon('down', 16)}</button></td>
-      <td class="nowrap muted">${esc(g.group || '')}</td>
+      <td><select class="field sm grp" data-ch="gGroup" data-id="${g.id}" aria-label="${esc(g.name)} 묶음">${groupOptions(groupOf(g))}</select></td>
       <td><input class="field sm" value="${esc(g.name)}" data-ch="gName" data-id="${g.id}" aria-label="게임 이름"></td>
       <td class="nowrap">${g.hidden ? '숨김' : g.status === 'open' ? (g.completedAt ? '<span class="tagp done">전원 완료</span>' : '<span class="tagp open">열림</span>') : `<span class="tagp">잠김${g.held ? '(직접)' : ''}</span>`}</td>
       <td class="nowrap">${g.status === 'open' ? `${L.countIn(g, a)}/${a.length}` : ''}</td>
@@ -175,6 +175,14 @@ TAB.games = () => {
 };
 
 const byId = (list, id) => list.find(x => x.id === id);
+// 묶음 고르기 칸. 목록에 없는 이름이 저장되어 있으면 그 이름도 보여 주어 잃지 않게 한다.
+function groupOptions(cur) {
+  const names = groupNames();
+  return `<option value="">없음</option>`
+    + names.map(n => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')
+    + (cur && !names.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : '');
+}
+CH.gGroup = el => D.updateGames(g => { byId(g.list, el.dataset.id).group = el.value; });
 // 주소 입력을 확인한다. 비우면 없음. 유튜브 주소(화면 안에서 재생)나 일반 링크(새 창)만 받는다.
 function checkUrl(el, old) {
   const v = el.value.trim();
@@ -376,11 +384,13 @@ ACT.csv = () => {
 
 const LINES = [
   ['pledgesMind', '약속 문구 · 마음가짐'], ['pledgesCare', '약속 문구 · 관리 방법'],
-  ['selfQuestions', '협력과 소통 자기평가 문항'], ['praiseReasons', '협력왕 칭찬 이유'], ['cleanupChecks', '정리 확인 항목']
+  ['selfQuestions', '협력과 소통 자기평가 문항'], ['praiseReasons', '협력왕 칭찬 이유'], ['cleanupChecks', '정리 확인 항목'],
+  ['groups', '게임 묶음 이름 (게임 관리에서 고르는 항목)']
 ];
 
 TAB.settings = () => {
   const c = cfg();
+  const lines = k => (k === 'groups' ? groupNames() : c[k]);
   return `
   <section class="panel"><h2>명단과 핀번호</h2>
     <p class="muted">이름은 넣지 않아도 돼요. 핀번호는 숫자 4자리이고 처음에는 모두 0000이에요. '제외'는 전학이나 긴 결석일 때 쓰며, 모든 게임의 완료 판정에서 빠져요.</p>
@@ -392,8 +402,8 @@ TAB.settings = () => {
     </tbody></table></div>
   </section>
   <section class="panel"><h2>문구와 문항</h2>
-    <p class="muted">한 줄에 하나씩 적어 주세요. 칸 밖을 누르면 저장돼요.</p>
-    <div class="grid2">${LINES.map(([k, t]) => `<label class="lines">${t}<textarea class="field sm" rows="${Math.max(4, c[k].length + 1)}" data-ch="cfgLines" data-key="${k}">${esc(c[k].join('\n'))}</textarea></label>`).join('')}</div>
+    <p class="muted">한 줄에 하나씩 적어 주세요. 칸 밖을 누르면 저장돼요. 묶음 이름을 바꿔도 이미 고른 게임은 예전 이름으로 남으니, 게임 관리에서 다시 골라 주세요.</p>
+    <div class="grid2">${LINES.map(([k, t]) => `<label class="lines">${t}<textarea class="field sm" rows="${Math.max(4, lines(k).length + 1)}" data-ch="cfgLines" data-key="${k}">${esc(lines(k).join('\n'))}</textarea></label>`).join('')}</div>
   </section>
   <section class="panel"><h2>앱 이름과 인증번호</h2>
     <div class="form-row"><label>앱 이름 <input class="field sm" value="${esc(c.appName)}" maxlength="20" data-ch="cfgName"></label>

@@ -11,7 +11,7 @@
 // 게임 상태를 문서 하나(app/games)에 모아 두어, 리뷰 제출과 '다음 게임 열기'가
 // 한 트랜잭션에서 처리되고 학생 기기는 문서 하나만 구독하면 된다.
 import * as L from './logic.js';
-import { seedConfig, seedGames, seedStudents } from './seed.js';
+import { seedConfig, seedGames, seedStudents, LEGACY_GROUPS } from './seed.js';
 
 const P = { cfg: 'app/config', games: 'app/games', students: 'app/students' };
 let A = null;
@@ -136,7 +136,7 @@ const norm = s => String(s || '').replace(/[^0-9A-Za-z가-힣]/g, '');
 
 /**
  * 게임 목록을 기본 순서(seed.js의 운영 계획)로 맞춘다. 이미 쓰고 있는 데이터를 지우지 않는다.
- * - 이름이 같은 게임은 영상 주소·리뷰 기록·열림 상태를 그대로 두고 순서와 묶음만 바꾼다.
+ * - 이름이 같은 게임은 영상 주소·리뷰 기록·열림 상태·교사가 고른 묶음을 그대로 두고 순서만 바꾼다.
  * - 새 게임은 추가하고, 계획에 없는 게임은 아직 열지 않았을 때만 숨긴다.
  * - 교사가 따로 추가한 게임과 놀이는 뒤에 그대로 둔다.
  */
@@ -152,7 +152,9 @@ export function applyDefaultGames() {
         used.add(ex.id);
         const untouched = ex.status !== 'open' && !ex.done.length && !ex.passed.length;
         return {
-          ...ex, name: sg.name, group: sg.group, hidden: untouched ? sg.hidden : ex.hidden,
+          ...ex, name: sg.name, hidden: untouched ? sg.hidden : ex.hidden,
+          // 교사가 직접 고른 묶음은 그대로 두고, 비어 있거나 예전 이름일 때만 기본 묶음을 넣는다
+          group: ex.group && !Object.prototype.hasOwnProperty.call(LEGACY_GROUPS, ex.group) ? ex.group : sg.group,
           youtubeUrl: ex.youtubeUrl || sg.youtubeUrl // 비어 있을 때만 기본 링크를 넣는다
         };
       }

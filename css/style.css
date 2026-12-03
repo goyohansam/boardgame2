@@ -295,3 +295,6 @@ mark { background: var(--accent); color: inherit; border-radius: 12px; padding: 
 /* 교사 게임 표: 이름 칸이 잘리지 않게 */
 .tbl.games td .field.sm { min-width: 150px; }
 .tbl.games td .field.url { min-width: 240px; }
+
+/* 교사 게임 표: 묶음 고르기 칸 */
+.tbl.games td .field.grp { min-width: 104px; width: auto; }
