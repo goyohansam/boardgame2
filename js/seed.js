@@ -13,6 +13,9 @@ const PLAN = [
 // 운영 계획에 들어가지 않은 게임. 숨김으로 넣어 두고, 필요하면 교사 화면에서 다시 보이게 한다.
 const EXTRA = ['꼬치의 달인', '타코캣고트피자', '독수리 눈치싸움', '라스베가스', '카르카손', '달무티'];
 
+// 설명 영상 대신 기본으로 걸어 두는 링크(웹앱 등)
+const DEFAULT_LINKS = { '스트림스': 'https://claude.ai/artifact/9Q3S6yTZLCaHZGsWtWFBhY' };
+
 // 쉬는 시간과 점심시간에 하는 놀이
 const ALWAYS_NAMES = ['공기놀이', '제기차기', '실뜨기', '체스', '바둑(오목)', '퀵소', '쿼리도', '젠가'];
 
@@ -35,7 +38,10 @@ export const seedGames = () => {
     ...EXTRA.map(name => [name, '예비', true])
   ];
   return {
-    list: rows.map(([name, group, hidden], i) => newGame('g' + String(i + 1).padStart(2, '0'), name, i, group, hidden)),
+    list: rows.map(([name, group, hidden], i) => ({
+      ...newGame('g' + String(i + 1).padStart(2, '0'), name, i, group, hidden),
+      youtubeUrl: DEFAULT_LINKS[name] || '' // 칸 이름은 youtubeUrl이지만 유튜브 주소와 일반 링크를 모두 담는다
+    })),
     always: ALWAYS_NAMES.map((name, i) => newAlways('a' + String(i + 1).padStart(2, '0'), name))
   };
 };

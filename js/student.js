@@ -146,8 +146,11 @@ function card(g, a) {
     : passed
       ? `<div class="row8"><div class="stamp pass">패스</div><button class="btn primary" data-act="review" data-id="${g.id}">리뷰 쓰기</button></div>`
       : `<button class="btn primary big" data-act="review" data-id="${g.id}">리뷰 쓰기</button>`;
-  const video = g.videoVisible
-    ? `<button class="btn white sm" data-act="gameVideo" data-id="${g.id}" aria-label="${esc(g.name)} 설명 영상 보기">${icon('play', 18)}영상</button>` : '';
+  const media = g.videoVisible ? L.mediaOf(g.youtubeUrl) : null;
+  const video = !g.videoVisible ? ''
+    : media && media.type === 'link'
+      ? `<a class="btn white sm" href="${esc(media.href)}" target="_blank" rel="noopener" data-act="ext" aria-label="${esc(g.name)} 바로 가기 열기">${icon('play', 18)}바로 가기</a>`
+      : `<button class="btn white sm" data-act="gameVideo" data-id="${g.id}" aria-label="${esc(g.name)} 설명 영상 보기">${icon('play', 18)}영상</button>`;
   return `<article class="card c${g.color % 5}" data-act="game" data-id="${g.id}">
     <div class="card-top"><span class="tile">${icon(GAME_ICONS[g.icon % GAME_ICONS.length], 34)}</span>${video}</div>
     <h3>${esc(g.name)}</h3>
@@ -200,9 +203,9 @@ VIEWS.home = () => {
     </section>
 
     <section>
-      <div class="sec-head"><h2>쉬는 시간 놀이</h2><span>쉬는 시간과 점심시간에는 이 놀이를 해요. 누르면 설명 영상을 볼 수 있어요</span></div>
+      <div class="sec-head"><h2>쉬는 시간 놀이</h2><span>쉬는 시간과 점심시간에는 이 놀이를 해요. 누르면 설명을 볼 수 있어요</span></div>
       <div class="chips">${always().map(x =>
-        `<button class="chip-btn green" data-act="always" data-id="${x.id}">${x.videoVisible && L.parseYouTube(x.youtubeUrl) ? icon('play', 18) : ''}${esc(x.name)}</button>`).join('')}</div>
+        `<button class="chip-btn green" data-act="always" data-id="${x.id}">${x.videoVisible && L.mediaOf(x.youtubeUrl) ? icon('play', 18) : ''}${esc(x.name)}</button>`).join('')}</div>
     </section>
     ${teacherLink()}
   </div>`;
@@ -212,8 +215,12 @@ VIEWS.home = () => {
 
 function videoBlock(item, m) {
   if (!item.videoVisible) return '';
-  const id = L.parseYouTube(item.youtubeUrl);
-  if (!id) return `<div class="video-empty">영상 준비 중이에요</div>`;
+  const media = L.mediaOf(item.youtubeUrl);
+  if (!media) return `<div class="video-empty">영상 준비 중이에요</div>`;
+  if (media.type === 'link') {
+    return `<a class="btn white big wide" href="${esc(media.href)}" target="_blank" rel="noopener" data-act="ext">${icon('play')}${esc(item.name)} 바로 가기 (새 창)</a>`;
+  }
+  const id = media.id;
   if (!m.video) return `<button class="btn white big wide" data-act="toggleVideo">${icon('play')}설명 영상 보기</button>`;
   return `<div class="video"><iframe src="${L.embedUrl(id)}" title="${esc(item.name)} 설명 영상" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
     <div class="row8 between"><a class="muted" href="${L.watchUrl(id)}" target="_blank" rel="noopener">영상이 안 나오면 유튜브에서 열기</a><button class="btn white sm" data-act="toggleVideo">영상 접기</button></div>`;
@@ -246,10 +253,10 @@ MODALS.game = m => {
 MODALS.always = m => {
   const x = always().find(v => v.id === m.id);
   if (!x) return `<div class="sheet narrow" role="dialog"><h2>놀이를 찾을 수 없어요</h2><button class="btn primary wide" data-act="closeModal">확인</button></div>`;
-  const has = x.videoVisible && L.parseYouTube(x.youtubeUrl);
+  const has = x.videoVisible && L.mediaOf(x.youtubeUrl);
   return `<div class="sheet" role="dialog" aria-label="${esc(x.name)}">
     <header class="sheet-head"><h2>${esc(x.name)}</h2><button class="btn white sm" data-act="closeModal">닫기</button></header>
-    ${has ? videoBlock(x, m) : '<div class="video-empty">설명 영상이 아직 없어요. 규칙을 아는 친구에게 물어봐요.</div>'}
+    ${has ? videoBlock(x, m) : '<div class="video-empty">설명이 아직 없어요. 규칙을 아는 친구에게 물어봐요.</div>'}
     <p class="muted">쉬는 시간 놀이도 오늘의 약속을 지키며 해요. 리뷰는 쓰지 않아도 돼요.</p>
   </div>`;
 };

@@ -151,11 +151,14 @@ export function applyDefaultGames() {
       if (ex) {
         used.add(ex.id);
         const untouched = ex.status !== 'open' && !ex.done.length && !ex.passed.length;
-        return { ...ex, name: sg.name, group: sg.group, hidden: untouched ? sg.hidden : ex.hidden };
+        return {
+          ...ex, name: sg.name, group: sg.group, hidden: untouched ? sg.hidden : ex.hidden,
+          youtubeUrl: ex.youtubeUrl || sg.youtubeUrl // 비어 있을 때만 기본 링크를 넣는다
+        };
       }
       // 언제나 놀이에 있던 게임이 탐험 게임으로 옮겨 오면 영상 주소를 가져온다.
       const from = oldAlways.find(x => norm(x.name) === norm(sg.name));
-      return { ...sg, id: fresh('g'), youtubeUrl: from ? from.youtubeUrl : '', videoVisible: from ? from.videoVisible : true };
+      return { ...sg, id: fresh('g'), youtubeUrl: (from && from.youtubeUrl) || sg.youtubeUrl, videoVisible: from ? from.videoVisible : true };
     });
     d.games.list = [...list, ...old.filter(g => !used.has(g.id))];
     const inList = new Set(d.games.list.map(g => norm(g.name)));

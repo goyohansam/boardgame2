@@ -123,7 +123,9 @@ ACT.passGive = async () => {
 // ───────── 게임 관리 ─────────
 
 const urlState = item => {
-  if (!item.youtubeUrl) return '<span class="muted">영상 없음</span>';
+  const media = L.mediaOf(item.youtubeUrl);
+  if (!media) return '<span class="muted">없음</span>';
+  if (media.type === 'link') return `<a class="btn white xs" href="${esc(media.href)}" target="_blank" rel="noopener">링크 열기</a>`;
   return `<button class="btn white xs" data-act="vPreview" data-url="${esc(item.youtubeUrl)}" data-name="${esc(item.name)}">미리보기</button>`;
 };
 const toggle = (on, act, id, text) =>
@@ -142,7 +144,7 @@ TAB.games = () => {
     <p class="muted">아직 전원이 끝내지 않은 열린 게임이 이 개수가 되도록 순서대로 엽니다. 한 번 열린 게임은 다시 잠기지 않고 쌓입니다. 개수를 올리면 바로 더 열려요.</p>
   </section>
   <section class="panel"><h2>탐험 게임 <span class="muted">${games().length}종</span></h2>
-    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>설명 영상 주소 (유튜브)</th><th>영상 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
+    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
     ${list.map((g, i) => `<tr class="${g.hidden ? 'off' : ''}">
       <td class="nowrap">${i + 1} <button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}>${icon('up', 16)}</button><button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="1" aria-label="아래로" ${i === list.length - 1 ? 'disabled' : ''}>${icon('down', 16)}</button></td>
       <td class="nowrap muted">${esc(g.group || '')}</td>
@@ -159,7 +161,7 @@ TAB.games = () => {
     <div class="form-row"><input id="gNew" class="field sm" placeholder="새 게임 이름" data-enter="gAdd" aria-label="새 게임 이름"><button class="btn primary sm" data-act="gAdd">게임 추가</button></div>
   </section>
   <section class="panel"><h2>쉬는 시간 놀이 <span class="muted">${always().length}종</span></h2>
-    <div class="scroll"><table class="tbl games"><thead><tr><th>이름</th><th>설명 영상 주소 (유튜브)</th><th>영상 공개</th><th></th><th>지우기</th></tr></thead><tbody>
+    <div class="scroll"><table class="tbl games"><thead><tr><th>이름</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>지우기</th></tr></thead><tbody>
     ${always().map(x => `<tr>
       <td><input class="field sm" value="${esc(x.name)}" data-ch="aName" data-id="${x.id}" aria-label="놀이 이름"></td>
       <td><input class="field sm url" value="${esc(x.youtubeUrl)}" data-ch="aUrl" data-id="${x.id}" placeholder="https://youtu.be/…" aria-label="${esc(x.name)} 영상 주소"></td>
@@ -173,10 +175,10 @@ TAB.games = () => {
 };
 
 const byId = (list, id) => list.find(x => x.id === id);
-// 주소 입력을 확인한다. 비우면 영상 없음, 유튜브 주소가 아니면 저장하지 않는다.
+// 주소 입력을 확인한다. 비우면 없음. 유튜브 주소(화면 안에서 재생)나 일반 링크(새 창)만 받는다.
 function checkUrl(el, old) {
   const v = el.value.trim();
-  if (v && !L.parseYouTube(v)) { toast('유튜브 주소를 확인해 주세요'); el.value = old || ''; return null; }
+  if (v && !L.mediaOf(v)) { toast('유튜브 주소나 https://로 시작하는 링크를 넣어 주세요'); el.value = old || ''; return null; }
   return v;
 }
 
@@ -189,7 +191,7 @@ CH.gName = el => { const v = el.value.trim(); if (!v) return render(true); retur
 CH.gUrl = el => {
   const v = checkUrl(el, (game(el.dataset.id) || {}).youtubeUrl);
   if (v == null) return;
-  return D.updateGames(g => { byId(g.list, el.dataset.id).youtubeUrl = v; }).then(() => toast(v ? '영상 주소를 저장했어요' : '영상 주소를 비웠어요'));
+  return D.updateGames(g => { byId(g.list, el.dataset.id).youtubeUrl = v; }).then(() => toast(v ? '주소를 저장했어요' : '주소를 비웠어요'));
 };
 ACT.gVis = el => D.updateGames(g => { const x = byId(g.list, el.dataset.id); x.videoVisible = !x.videoVisible; });
 ACT.gMove = el => D.updateGames(g => {
@@ -217,7 +219,7 @@ CH.aName = el => { const v = el.value.trim(); if (!v) return render(true); retur
 CH.aUrl = el => {
   const v = checkUrl(el, (byId(always(), el.dataset.id) || {}).youtubeUrl);
   if (v == null) return;
-  return D.updateGames(g => { byId(g.always, el.dataset.id).youtubeUrl = v; }).then(() => toast(v ? '영상 주소를 저장했어요' : '영상 주소를 비웠어요'));
+  return D.updateGames(g => { byId(g.always, el.dataset.id).youtubeUrl = v; }).then(() => toast(v ? '주소를 저장했어요' : '주소를 비웠어요'));
 };
 ACT.aVis = el => D.updateGames(g => { const x = byId(g.always, el.dataset.id); x.videoVisible = !x.videoVisible; });
 ACT.aDel = el => D.updateGames(g => { g.always = g.always.filter(x => x.id !== el.dataset.id); });

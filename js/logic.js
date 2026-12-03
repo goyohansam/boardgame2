@@ -53,5 +53,19 @@ export function parseYouTube(url) {
   );
   return m ? m[1] : null;
 }
+// 유튜브가 아닌 일반 링크(웹앱, 문서 등). http, https만 받는다.
+export function parseLink(url) {
+  try {
+    const u = new URL(String(url || '').trim());
+    return /^https?:$/.test(u.protocol) ? u.href : null;
+  } catch { return null; }
+}
+// 주소 칸에 든 값이 무엇인지: 유튜브 영상이면 화면 안에서 틀고, 그 밖의 링크는 새 창으로 연다.
+export function mediaOf(url) {
+  const id = parseYouTube(url);
+  if (id) return { type: 'video', id };
+  const href = parseLink(url);
+  return href ? { type: 'link', href } : null;
+}
 export const embedUrl = id => `https://www.youtube-nocookie.com/embed/${id}?rel=0`;
 export const watchUrl = id => `https://www.youtube.com/watch?v=${id}`;

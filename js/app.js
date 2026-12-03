@@ -8,11 +8,13 @@ import './teacher.js';
 ACT.closeModal = () => closeModal();
 ACT.backdrop = () => { if (S.modal && !S.modal.sticky) closeModal(); };
 ACT.reload = () => location.reload();
+ACT.ext = () => {}; // 바깥 링크: 카드 눌림(게임 상세 열기)으로 번지지 않게만 한다
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  if (el.tagName === 'A') e.preventDefault();
+  // 화면 안에서 처리하는 링크(#…)만 이동을 막는다. 바깥 링크는 그대로 새 창으로 열린다.
+  if (el.tagName === 'A' && (el.getAttribute('href') || '').startsWith('#')) e.preventDefault();
   const fn = ACT[el.dataset.act];
   if (fn) Promise.resolve().then(() => fn(el, e)).catch(fail);
 });
