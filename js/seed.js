@@ -14,7 +14,7 @@ const PLAN = [
 const EXTRA = ['꼬치의 달인', '타코캣고트피자', '독수리 눈치싸움', '라스베가스', '카르카손', '달무티'];
 
 // 게임 관리에서 고를 수 있는 묶음 이름. 교사 화면 설정에서 고칠 수 있다.
-export const DEFAULT_GROUPS = ['시작', '분단1', '분단2', '모둠1', '모둠2', '모둠3', '모둠4'];
+export const DEFAULT_GROUPS = ['쉬는시간', '시작', '분단1', '분단2', '모둠1', '모둠2', '모둠3', '모둠4'];
 // 예전 묶음 이름 → 지금 이름. 이미 저장된 데이터를 읽을 때 바꿔 보여 준다.
 export const LEGACY_GROUPS = {
   '분단 순환': '분단1', '순환 A': '모둠1', '순환 B': '모둠2', '순환 C': '모둠3',
@@ -24,33 +24,36 @@ export const LEGACY_GROUPS = {
 // 설명 영상 대신 기본으로 걸어 두는 링크(웹앱 등)
 const DEFAULT_LINKS = { '스트림스': 'https://claude.ai/artifact/9Q3S6yTZLCaHZGsWtWFBhY' };
 
-// 쉬는 시간과 점심시간에 하는 놀이
-const ALWAYS_NAMES = ['공기놀이', '제기차기', '실뜨기', '체스', '바둑(오목)', '퀵소', '쿼리도', '젠가'];
+// 쉬는 시간과 점심시간에 하는 놀이. 3월에 먼저 소개하므로 목록 맨 앞에 들어간다.
+const BREAK_NAMES = ['공기놀이', '제기차기', '실뜨기', '체스', '바둑(오목)', '퀵소', '쿼리도', '젠가'];
 
 const STUDENT_NOS = [
   ...Array.from({ length: 13 }, (_, i) => i + 1),
   ...Array.from({ length: 13 }, (_, i) => i + 31)
 ];
 
-export const newGame = (id, name, i = 0, group = '', hidden = false) => ({
-  id, name, group, status: 'locked', held: false, openedAt: null, completedAt: null,
+// kind: 'board'(수업 시간 보드게임, 리뷰를 쓴다) 또는 'break'(쉬는 시간 놀이, 했다고 표시만 한다)
+export const newGame = (id, name, i = 0, group = '', hidden = false, kind = 'board') => ({
+  id, name, kind, group, status: 'locked', held: false, openedAt: null, completedAt: null,
   youtubeUrl: '', videoVisible: true, color: i % 5, icon: i % 8, hidden,
   done: [], passed: []
 });
-
-export const newAlways = (id, name) => ({ id, name, youtubeUrl: '', videoVisible: true });
 
 export const seedGames = () => {
   const rows = [
     ...PLAN.flatMap(([group, names]) => names.map(name => [name, group, false])),
     ...EXTRA.map(name => [name, '', true])
   ];
+  const no = i => String(i + 1).padStart(2, '0');
   return {
-    list: rows.map(([name, group, hidden], i) => ({
-      ...newGame('g' + String(i + 1).padStart(2, '0'), name, i, group, hidden),
-      youtubeUrl: DEFAULT_LINKS[name] || '' // 칸 이름은 youtubeUrl이지만 유튜브 주소와 일반 링크를 모두 담는다
-    })),
-    always: ALWAYS_NAMES.map((name, i) => newAlways('a' + String(i + 1).padStart(2, '0'), name))
+    list: [
+      ...BREAK_NAMES.map((name, i) => newGame('b' + no(i), name, i, '쉬는시간', false, 'break')),
+      ...rows.map(([name, group, hidden], i) => ({
+        ...newGame('g' + no(i), name, i, group, hidden),
+        youtubeUrl: DEFAULT_LINKS[name] || '' // 칸 이름은 youtubeUrl이지만 유튜브 주소와 일반 링크를 모두 담는다
+      }))
+    ],
+    always: [] // 예전 구조의 자리. 쉬는 시간 놀이는 이제 list 안에 kind: 'break'로 들어간다
   };
 };
 
@@ -61,7 +64,7 @@ export const seedStudents = () => ({
 export const seedConfig = () => ({
   appName: '보드게임 탐험대',
   teacherCode: '2026',
-  concurrentCount: 1, // 첫 주는 스트림스 하나로 시작. 묶음에 맞춰 교사가 올린다
+  concurrentCount: 1, // 처음에는 맨 앞 놀이 하나만 열린다. 한 번에 열 개수는 교사가 올린다
   autoOpen: true,
   weeklyStars: [],
   groups: [...DEFAULT_GROUPS],

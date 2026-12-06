@@ -135,8 +135,9 @@ mark { background: var(--accent); color: inherit; border-radius: 12px; padding: 
 .badge.yellow { background: var(--lemon); font-family: var(--title); font-size: 22px; }
 .badge.purple { background: var(--violet); font-size: 17px; }
 .track { display: flex; align-items: center; gap: 12px; font-size: 16px; color: var(--sub); }
-.dots { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 2px; }
-.dots i { width: 22px; height: 22px; max-width: 2.4vw; max-height: 2.4vw; border-radius: 50%; background: var(--lock); }
+.dots { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 2px; }
+/* 게임 수가 늘어도 한 줄에 들어가도록 칸이 함께 줄어든다 */
+.dots i { flex: 1 1 0; min-width: 0; max-width: 22px; aspect-ratio: 1 / 1; border-radius: 50%; background: var(--lock); box-sizing: border-box; }
 .dots i.p { background: var(--accent); border: 3px solid var(--ink); }
 .dots i.d { background: var(--done); }
 

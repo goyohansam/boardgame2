@@ -6,6 +6,7 @@ export const S = {
   pledge: null,        // 오늘 고른 약속 { date, text }
   pick: '',            // 약속 화면에서 고르는 중인 문구
   draft: null,         // 쓰는 중인 리뷰
+  bm: null,            // 표시하는 중인 쉬는 시간 놀이 { gameId, playedWith }
   rec: null,           // 나의 기록 데이터
   pin: '', pinFails: 0, pinLockUntil: 0,
   t: { tab: 'today', reviews: null, pledges: null, onlyTodo: false, passNo: null, passGames: [] },

@@ -2,7 +2,7 @@
 //
 // 문서 구성
 //   app/config    앱 설정(인증번호, 동시 진행 개수, 약속 문구, 평가 문항 …)
-//   app/games     { list: 탐험 게임 배열(순서 = 배열 순서), always: 언제나 놀이 배열 }
+//   app/games     { list: 게임 배열(순서 = 배열 순서). 보드게임과 쉬는 시간 놀이(kind: 'break')가 한 줄로 들어 있다 }
 //   app/students  { list: 학생 배열 }
 //   reviews/{gameId}_{번호}            첫 리뷰
 //   reviews/{gameId}_{번호}_{시각}     추가 리뷰('또 했어요')
@@ -11,7 +11,7 @@
 // 게임 상태를 문서 하나(app/games)에 모아 두어, 리뷰 제출과 '다음 게임 열기'가
 // 한 트랜잭션에서 처리되고 학생 기기는 문서 하나만 구독하면 된다.
 import * as L from './logic.js';
-import { seedConfig, seedGames, seedStudents, LEGACY_GROUPS } from './seed.js';
+import { seedConfig, seedGames, seedStudents, newGame, LEGACY_GROUPS } from './seed.js';
 
 const P = { cfg: 'app/config', games: 'app/games', students: 'app/students' };
 let A = null;
@@ -20,16 +20,34 @@ export const state = { cfg: null, games: null, students: null };
 const listeners = new Set();
 export const onChange = fn => { listeners.add(fn); };
 
+/**
+ * 예전 구조(쉬는 시간 놀이가 always 배열에 따로 있음)를 지금 구조로 옮긴다.
+ * 놀이를 게임 목록 맨 앞에 잠긴 상태로 넣고, 영상 주소는 그대로 가져온다.
+ * @returns 옮긴 것이 있으면 true
+ */
+export function migrateBreak(games) {
+  if (!games.always || !games.always.length) return false;
+  const ids = new Set(games.list.map(g => g.id));
+  const moved = games.always.map((a, i) => ({
+    ...newGame(ids.has(a.id) ? `${a.id}b` : a.id, a.name, i, '쉬는시간', false, 'break'),
+    youtubeUrl: a.youtubeUrl || '', videoVisible: a.videoVisible !== false
+  }));
+  games.list = [...moved, ...games.list];
+  games.always = [];
+  return true;
+}
+
 export async function init(adapter) {
   A = adapter;
   // 처음 실행이면 초기 데이터를 넣는다.
   await A.runTx(async t => {
     const c = await t.get(P.cfg), g = await t.get(P.games), s = await t.get(P.students);
-    if (c && g && s) return;
+    const moved = g ? migrateBreak(g) : false;
+    if (c && g && s && !moved) return;
     const cfg = c || seedConfig(), games = g || seedGames(), students = s || seedStudents();
     if (!g) L.recompute(games.list, students.list, cfg);
     if (!c) t.set(P.cfg, cfg);
-    if (!g) t.set(P.games, games);
+    if (!g || moved) t.set(P.games, games);
     if (!s) t.set(P.students, students);
   });
   await new Promise((resolve, reject) => {
@@ -56,6 +74,7 @@ export function mutate(fn) {
   return A.runTx(async t => {
     const d = { cfg: await t.get(P.cfg), games: await t.get(P.games), students: await t.get(P.students) };
     const before = { cfg: JSON.stringify(d.cfg), games: JSON.stringify(d.games), students: JSON.stringify(d.students) };
+    migrateBreak(d.games);
     const result = fn(d, t);
     L.recompute(d.games.list, d.students.list, d.cfg);
     for (const k of ['cfg', 'games', 'students']) {
@@ -138,39 +157,29 @@ const norm = s => String(s || '').replace(/[^0-9A-Za-z가-힣]/g, '');
  * 게임 목록을 기본 순서(seed.js의 운영 계획)로 맞춘다. 이미 쓰고 있는 데이터를 지우지 않는다.
  * - 이름이 같은 게임은 영상 주소·리뷰 기록·열림 상태·교사가 고른 묶음을 그대로 두고 순서만 바꾼다.
  * - 새 게임은 추가하고, 계획에 없는 게임은 아직 열지 않았을 때만 숨긴다.
- * - 교사가 따로 추가한 게임과 놀이는 뒤에 그대로 둔다.
+ * - 교사가 따로 추가한 게임과 놀이는 뒤에 그대로 둔다. 쉬는 시간 놀이는 맨 앞에 온다.
  */
 export function applyDefaultGames() {
   return mutate(d => {
-    const seed = seedGames(), old = d.games.list, oldAlways = d.games.always || [];
+    const seed = seedGames(), old = d.games.list;
     let n = 0;
     const fresh = prefix => `${prefix}${Date.now().toString(36)}${(n++).toString(36)}`;
     const used = new Set();
     const list = seed.list.map(sg => {
       const ex = old.find(g => !used.has(g.id) && norm(g.name) === norm(sg.name));
-      if (ex) {
-        used.add(ex.id);
-        const untouched = ex.status !== 'open' && !ex.done.length && !ex.passed.length;
-        return {
-          ...ex, name: sg.name, hidden: untouched ? sg.hidden : ex.hidden,
-          // 교사가 직접 고른 묶음은 그대로 두고, 비어 있거나 예전 이름일 때만 기본 묶음을 넣는다
-          group: ex.group && !Object.prototype.hasOwnProperty.call(LEGACY_GROUPS, ex.group) ? ex.group : sg.group,
-          youtubeUrl: ex.youtubeUrl || sg.youtubeUrl // 비어 있을 때만 기본 링크를 넣는다
-        };
-      }
-      // 언제나 놀이에 있던 게임이 탐험 게임으로 옮겨 오면 영상 주소를 가져온다.
-      const from = oldAlways.find(x => norm(x.name) === norm(sg.name));
-      return { ...sg, id: fresh('g'), youtubeUrl: (from && from.youtubeUrl) || sg.youtubeUrl, videoVisible: from ? from.videoVisible : true };
+      if (!ex) return { ...sg, id: fresh(sg.kind === 'break' ? 'b' : 'g') };
+      used.add(ex.id);
+      const untouched = ex.status !== 'open' && !ex.done.length && !ex.passed.length;
+      const sameKind = (ex.kind || 'board') === sg.kind;
+      return {
+        ...ex, name: sg.name, kind: sg.kind, hidden: untouched ? sg.hidden : ex.hidden,
+        // 교사가 직접 고른 묶음은 그대로 두고, 비어 있거나 예전 이름이거나 종류가 바뀔 때만 기본 묶음을 넣는다
+        group: ex.group && sameKind && !Object.prototype.hasOwnProperty.call(LEGACY_GROUPS, ex.group) ? ex.group : sg.group,
+        youtubeUrl: ex.youtubeUrl || sg.youtubeUrl // 비어 있을 때만 기본 링크를 넣는다
+      };
     });
     d.games.list = [...list, ...old.filter(g => !used.has(g.id))];
-    const inList = new Set(d.games.list.map(g => norm(g.name)));
-    const usedAlways = new Set();
-    const always = seed.always.map(sa => {
-      const ex = oldAlways.find(x => !usedAlways.has(x.id) && norm(x.name) === norm(sa.name));
-      if (ex) { usedAlways.add(ex.id); return { ...ex, name: sa.name }; }
-      return { ...sa, id: fresh('a') };
-    });
-    d.games.always = [...always, ...oldAlways.filter(x => !usedAlways.has(x.id) && !inList.has(norm(x.name)))];
+    d.games.always = [];
   });
 }
 

@@ -8,7 +8,7 @@ export const allGames = () => state.games.list;                     // 숨긴 �
 export const games = () => state.games.list.filter(g => !g.hidden); // 탐험 게임
 export const openGames = () => games().filter(g => g.status === 'open');
 export const game = id => state.games.list.find(g => g.id === id);
-export const always = () => state.games.always;
+export const isBreak = g => g.kind === 'break'; // 쉬는 시간 놀이인지
 export const students = () => state.students.list;
 export const active = () => activeNos(students());
 export const student = no => students().find(s => s.no === no);

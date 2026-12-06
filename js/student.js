@@ -2,7 +2,7 @@
 import { S, VIEWS, MODALS, ACT, IN, esc, icon, GAME_ICONS, render, renderModal, openModal, closeModal, go, toast, confetti, fail } from './ui.js';
 import * as D from './data.js';
 import * as L from './logic.js';
-import { cfg, games, openGames, game, always, students, active, student, label } from './sel.js';
+import { cfg, games, openGames, game, isBreak, students, active, student, label } from './sel.js';
 
 export const logo = (size = 52) =>
   `<span class="logo" style="width:${size}px;height:${size}px">${icon('dice', Math.round(size * 0.62))}</span>`;
@@ -141,11 +141,13 @@ function card(g, a) {
   const status = g.completedAt
     ? `${icon('crown', 20)}<b>모두 끝냈어요</b> · ${n}/${total}명`
     : fresh ? `<b>새로 열렸어요</b> · ${n}/${total}명` : `${n}/${total}명이 했어요`;
+  // 보드게임은 리뷰를 쓰고, 쉬는 시간 놀이는 했다고 표시만 한다.
+  const act = isBreak(g) ? 'breakMark' : 'review', todo = isBreak(g) ? '했어요 표시' : '리뷰 쓰기';
   const action = done
-    ? `<div class="row8"><div class="stamp">${icon('check', 22)}했어요</div><button class="btn white" data-act="review" data-id="${g.id}">또 했어요</button></div>`
+    ? `<div class="row8"><div class="stamp">${icon('check', 22)}했어요</div><button class="btn white" data-act="${act}" data-id="${g.id}">또 했어요</button></div>`
     : passed
-      ? `<div class="row8"><div class="stamp pass">패스</div><button class="btn primary" data-act="review" data-id="${g.id}">리뷰 쓰기</button></div>`
-      : `<button class="btn primary big" data-act="review" data-id="${g.id}">리뷰 쓰기</button>`;
+      ? `<div class="row8"><div class="stamp pass">패스</div><button class="btn primary" data-act="${act}" data-id="${g.id}">${todo}</button></div>`
+      : `<button class="btn primary big" data-act="${act}" data-id="${g.id}">${todo}</button>`;
   const media = g.videoVisible ? L.mediaOf(g.youtubeUrl) : null;
   const video = !g.videoVisible ? ''
     : media && media.type === 'link'
@@ -168,6 +170,15 @@ VIEWS.home = () => {
   const stars = (cfg().weeklyStars || []).filter(no => student(no));
   // 내가 아직 안 한 게임을 앞에 둔다(같은 묶음 안에서는 원래 순서).
   const sorted = [...open].sort((x, y) => Number(L.counted(x, S.me)) - Number(L.counted(y, S.me)));
+  const boards = sorted.filter(g => !isBreak(g)), breaks = sorted.filter(isBreak);
+  const boardSec = `<section>
+      <div class="sec-head"><h2>지금 열린 게임</h2><span>게임을 하고 리뷰를 쓰면 스탬프를 받아요</span></div>
+      <div class="cards">${boards.map(g => card(g, a)).join('') || '<p class="empty">아직 열린 게임이 없어요. 선생님이 게임을 열어 주실 거예요.</p>'}</div>
+    </section>`;
+  const breakSec = breaks.length ? `<section>
+      <div class="sec-head"><h2>쉬는 시간 놀이</h2><span>쉬는 시간과 점심시간에 친구와 하고, 했으면 표시해요</span></div>
+      <div class="cards">${breaks.map(g => card(g, a)).join('')}</div>
+    </section>` : '';
   return `<div class="home">
     ${demoBar()}
     <header class="top">
@@ -197,21 +208,12 @@ VIEWS.home = () => {
         <span>도착</span></div>
     </section>
 
-    <section>
-      <div class="sec-head"><h2>지금 열린 게임</h2><span>게임을 하고 리뷰를 쓰면 스탬프를 받아요</span></div>
-      <div class="cards">${sorted.map(g => card(g, a)).join('') || '<p class="empty">아직 열린 게임이 없어요. 선생님이 게임을 열어 주실 거예요.</p>'}</div>
-    </section>
-
-    <section>
-      <div class="sec-head"><h2>쉬는 시간 놀이</h2><span>쉬는 시간과 점심시간에는 이 놀이를 해요. 누르면 설명을 볼 수 있어요</span></div>
-      <div class="chips">${always().map(x =>
-        `<button class="chip-btn green" data-act="always" data-id="${x.id}">${x.videoVisible && L.mediaOf(x.youtubeUrl) ? icon('play', 18) : ''}${esc(x.name)}</button>`).join('')}</div>
-    </section>
+    ${boards.length || !breaks.length ? boardSec + breakSec : breakSec /* 놀이만 열려 있으면 놀이를 먼저 보여 준다 */}
     ${teacherLink()}
   </div>`;
 };
 
-// ───────── 게임 상세, 언제나 놀이 ─────────
+// ───────── 게임 상세 ─────────
 
 function videoBlock(item, m) {
   if (!item.videoVisible) return '';
@@ -229,7 +231,6 @@ function videoBlock(item, m) {
 ACT.game = el => openModal({ type: 'game', id: el.dataset.id, video: false });
 ACT.gameVideo = el => openModal({ type: 'game', id: el.dataset.id, video: true });
 ACT.toggleVideo = () => { S.modal.video = !S.modal.video; renderModal(); };
-ACT.always = el => openModal({ type: 'always', id: el.dataset.id, video: true });
 
 MODALS.game = m => {
   const g = game(m.id);
@@ -237,27 +238,16 @@ MODALS.game = m => {
     return `<div class="sheet narrow" role="dialog"><h2>지금은 닫힌 게임이에요</h2><button class="btn primary wide" data-act="closeModal">확인</button></div>`;
   }
   const a = active(), me = S.me, left = a.length - L.countIn(g, a);
-  const mine = g.done.includes(me);
+  const mine = g.done.includes(me), brk = isBreak(g);
   return `<div class="sheet" role="dialog" aria-label="${esc(g.name)}">
     <header class="sheet-head"><h2>${esc(g.name)}</h2><button class="btn white sm" data-act="closeModal">닫기</button></header>
     ${videoBlock(g, m)}
-    <button class="btn ${mine ? 'white' : 'primary'} big wide" data-act="review" data-id="${g.id}">${mine ? '또 했어요 (리뷰는 선택)' : '리뷰 쓰기'}</button>
+    <button class="btn ${mine ? 'white' : 'primary'} big wide" data-act="${brk ? 'breakMark' : 'review'}" data-id="${g.id}">${brk ? (mine ? '또 했어요' : '했어요 표시하기') : (mine ? '또 했어요 (리뷰는 선택)' : '리뷰 쓰기')}</button>
     <h3>누가 했나요? <span class="muted">${left ? `${left}명 남았어요` : '모두 끝냈어요!'}</span></h3>
     <div class="chips">${a.map(no => {
       const d = g.done.includes(no), p = g.passed.includes(no);
       return `<span class="who ${d ? 'done' : p ? 'pass' : ''}">${d ? icon('check', 16) : ''}${esc(label(no))}${p ? ' · 패스' : ''}</span>`;
     }).join('')}</div>
-  </div>`;
-};
-
-MODALS.always = m => {
-  const x = always().find(v => v.id === m.id);
-  if (!x) return `<div class="sheet narrow" role="dialog"><h2>놀이를 찾을 수 없어요</h2><button class="btn primary wide" data-act="closeModal">확인</button></div>`;
-  const has = x.videoVisible && L.mediaOf(x.youtubeUrl);
-  return `<div class="sheet" role="dialog" aria-label="${esc(x.name)}">
-    <header class="sheet-head"><h2>${esc(x.name)}</h2><button class="btn white sm" data-act="closeModal">닫기</button></header>
-    ${has ? videoBlock(x, m) : '<div class="video-empty">설명이 아직 없어요. 규칙을 아는 친구에게 물어봐요.</div>'}
-    <p class="muted">쉬는 시간 놀이도 오늘의 약속을 지키며 해요. 리뷰는 쓰지 않아도 돼요.</p>
   </div>`;
 };
 
@@ -273,6 +263,7 @@ const newDraft = gameId => ({
 ACT.review = el => {
   const g = game(el.dataset.id);
   if (!g || g.status !== 'open') return toast('지금은 이 게임에 리뷰를 쓸 수 없어요');
+  if (isBreak(g)) return ACT.breakMark(el);
   let d = null;
   try { d = JSON.parse(localStorage.getItem(draftKey(g.id))); } catch { d = null; }
   d = d && d.gameId === g.id ? { ...newDraft(g.id), ...d } : newDraft(g.id);
@@ -408,10 +399,59 @@ ACT.rvSubmit = async () => {
 
 MODALS.done = m => `<div class="sheet narrow center" role="dialog" aria-label="리뷰 완료">
   <div class="big-stamp">${icon('check', 64)}</div>
-  <h2>${m.first ? '스탬프를 받았어요!' : '리뷰를 또 남겼어요!'}</h2>
-  <p class="muted">${esc(m.name)} 리뷰가 저장됐어요. 정리까지 잘해 줘서 고마워요.</p>
+  <h2>${m.first ? '스탬프를 받았어요!' : m.brk ? '또 했다고 표시했어요!' : '리뷰를 또 남겼어요!'}</h2>
+  <p class="muted">${m.brk ? `${esc(m.name)}을(를) 했다고 표시했어요. 다음에는 다른 친구와도 해 봐요.` : `${esc(m.name)} 리뷰가 저장됐어요. 정리까지 잘해 줘서 고마워요.`}</p>
   <button class="btn primary big wide" data-act="closeModal">확인</button>
 </div>`;
+
+// ───────── 쉬는 시간 놀이: 했어요 표시 ─────────
+// 리뷰 대신 '누구랑 했는지'만 고른다. 표시는 리뷰와 같은 곳에 kind: 'break'로 저장되고,
+// 참여 체크와 다음 게임 열림은 보드게임과 똑같이 처리된다.
+
+ACT.breakMark = el => {
+  const g = game(el.dataset.id);
+  if (!g || g.hidden || g.status !== 'open') return toast('지금은 표시할 수 없는 놀이예요');
+  S.bm = { gameId: g.id, playedWith: [] };
+  openModal({ type: 'breakMark', sticky: true });
+};
+
+MODALS.breakMark = () => {
+  const d = S.bm, g = game(d.gameId);
+  return `<div class="sheet" role="dialog" aria-label="쉬는 시간 놀이 표시">
+    <header class="sheet-head">
+      <div><div class="muted">쉬는 시간 놀이</div><h2>${esc(g ? g.name : '')}, 누구랑 했나요?</h2></div>
+      <button class="btn white sm" data-act="closeModal">닫기</button>
+    </header>
+    <p class="lead">같이 한 친구를 모두 눌러요</p>
+    <div class="chips">${active().filter(n => n !== S.me).map(n =>
+      `<button class="chip-btn ${d.playedWith.includes(n) ? 'on' : ''}" data-act="bmFriend" data-no="${n}" aria-pressed="${d.playedWith.includes(n)}">${esc(label(n))}</button>`).join('')}</div>
+    <button class="btn primary big wide" data-act="bmSubmit" ${d.playedWith.length ? '' : 'disabled'}>했어요 표시하기</button>
+  </div>`;
+};
+
+ACT.bmFriend = el => {
+  const d = S.bm, n = Number(el.dataset.no);
+  d.playedWith = d.playedWith.includes(n) ? d.playedWith.filter(x => x !== n) : [...d.playedWith, n];
+  renderModal();
+};
+
+ACT.bmSubmit = async () => {
+  const d = S.bm;
+  if (sending || !d || !d.playedWith.length) return;
+  const g = game(d.gameId);
+  sending = true;
+  try {
+    const doc = await D.submitReview({
+      kind: 'break', gameId: d.gameId, gameName: g ? g.name : '', studentNo: S.me,
+      playedWith: [...d.playedWith], self: [], rating: 0, difficulty: 0, comment: '',
+      praiseTo: null, praiseReason: '', praiseNote: '',
+      pledgeText: S.pledge ? S.pledge.text : '', pledgeKept: 0, cleanup: []
+    });
+    S.bm = null; S.rec = null;
+    openModal({ type: 'done', name: g ? g.name : '', first: doc.isFirst, brk: true });
+    confetti();
+  } finally { sending = false; }
+};
 
 // ───────── 나의 기록 ─────────
 
@@ -452,9 +492,11 @@ VIEWS.record = () => {
     <section class="panel"><h2>나의 협력 돌아보기</h2>
       ${r.mine.length ? `<ul class="self-list">${qs.map((q, i) => { const f = faceOf(avgs[i]); return avgs[i] ? `<li><span>${esc(q)}</span><span class="self-face">${icon(f[1], 28)}${f[2]}</span></li>` : ''; }).join('')}</ul>`
       : '<p class="empty">리뷰를 쓰면 여기에 모여요.</p>'}</section>
-    <section class="panel"><h2>내가 쓴 리뷰 <span class="muted">${r.mine.length}개</span></h2>
-      ${r.mine.length ? `<ul class="rv-list">${r.mine.map(x => `<li><div><b>${esc(x.gameName || (game(x.gameId) || {}).name || '')}</b> ${stars(x.rating)}</div><div>${esc(x.comment)}</div></li>`).join('')}</ul>`
-      : '<p class="empty">아직 쓴 리뷰가 없어요.</p>'}</section>`;
+    <section class="panel"><h2>내가 남긴 기록 <span class="muted">${r.mine.length}개</span></h2>
+      ${r.mine.length ? `<ul class="rv-list">${r.mine.map(x => x.kind === 'break'
+        ? `<li><div><b>${esc(x.gameName || (game(x.gameId) || {}).name || '')}</b> <span class="muted">쉬는 시간 놀이</span></div><div>함께한 친구: ${(x.playedWith || []).map(n => esc(label(n))).join(', ')}</div></li>`
+        : `<li><div><b>${esc(x.gameName || (game(x.gameId) || {}).name || '')}</b> ${stars(x.rating)}</div><div>${esc(x.comment)}</div></li>`).join('')}</ul>`
+      : '<p class="empty">아직 남긴 기록이 없어요.</p>'}</section>`;
   }
   return `<div class="home">
     <header class="top">

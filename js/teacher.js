@@ -2,8 +2,8 @@
 import { S, VIEWS, MODALS, ACT, CH, $, esc, icon, render, renderModal, openModal, closeModal, go, toast, fail } from './ui.js';
 import * as D from './data.js';
 import * as L from './logic.js';
-import { cfg, allGames, games, openGames, game, always, students, active, student, label, groupNames, groupOf } from './sel.js';
-import { newGame, newAlways } from './seed.js';
+import { cfg, allGames, games, openGames, game, isBreak, students, active, student, label, groupNames, groupOf } from './sel.js';
+import { newGame } from './seed.js';
 import { enter, logo } from './student.js';
 
 const T = S.t;
@@ -92,7 +92,7 @@ TAB.today = () => {
   </section>
   <section class="panel"><h2>오늘 (${today})</h2>
     <p class="sum">약속 확인 <b>${T.pledges ? `${a.length - notPledged.length}/${a.length}명` : '불러오는 중'}</b>${T.pledges && notPledged.length ? ` · 아직: ${nums(notPledged)}` : ''}</p>
-    <p class="sum">오늘 들어온 리뷰 <b>${T.reviews ? `${todayReviews.length}건` : '불러오는 중'}</b></p>
+    <p class="sum">오늘 들어온 리뷰와 놀이 표시 <b>${T.reviews ? `${todayReviews.length}건` : '불러오는 중'}</b></p>
   </section>
   <section class="panel"><h2>결석 패스 빠른 입력</h2>
     <p class="muted">결석한 학생을 고르고, 그 시간에 모둠이 한 게임을 눌러 주세요. 그 게임을 한 것으로 칩니다.</p>
@@ -141,12 +141,13 @@ TAB.games = () => {
       <span class="gap"></span>
       <span>자동 열림</span>${toggle(c.autoOpen, 'autoToggle', '', '자동 열림')}
     </div>
-    <p class="muted">아직 전원이 끝내지 않은 열린 게임이 이 개수가 되도록 순서대로 엽니다. 한 번 열린 게임은 다시 잠기지 않고 쌓입니다. 개수를 올리면 바로 더 열려요.</p>
+    <p class="muted">아직 전원이 끝내지 않은 열린 게임과 놀이가 이 개수가 되도록 순서대로 엽니다. 쉬는 시간 놀이도 함께 세므로, 열린 놀이를 모두가 표시해야 다음 놀이나 게임이 열려요. 한 번 열린 것은 다시 잠기지 않고 쌓입니다. 개수를 올리면 바로 더 열려요.</p>
   </section>
-  <section class="panel"><h2>탐험 게임 <span class="muted">${games().length}종</span></h2>
-    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
+  <section class="panel"><h2>게임과 놀이 <span class="muted">보드게임 ${games().filter(g => !isBreak(g)).length}종 · 쉬는 시간 놀이 ${games().filter(isBreak).length}종</span></h2>
+    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>종류</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
     ${list.map((g, i) => `<tr class="${g.hidden ? 'off' : ''}">
       <td class="nowrap">${i + 1} <button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}>${icon('up', 16)}</button><button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="1" aria-label="아래로" ${i === list.length - 1 ? 'disabled' : ''}>${icon('down', 16)}</button></td>
+      <td><select class="field sm grp" data-ch="gKind" data-id="${g.id}" aria-label="${esc(g.name)} 종류"><option value="board" ${isBreak(g) ? '' : 'selected'}>보드게임</option><option value="break" ${isBreak(g) ? 'selected' : ''}>쉬는 시간</option></select></td>
       <td><select class="field sm grp" data-ch="gGroup" data-id="${g.id}" aria-label="${esc(g.name)} 묶음">${groupOptions(groupOf(g))}</select></td>
       <td><input class="field sm" value="${esc(g.name)}" data-ch="gName" data-id="${g.id}" aria-label="게임 이름"></td>
       <td class="nowrap">${g.hidden ? '숨김' : g.status === 'open' ? (g.completedAt ? '<span class="tagp done">전원 완료</span>' : '<span class="tagp open">열림</span>') : `<span class="tagp">잠김${g.held ? '(직접)' : ''}</span>`}</td>
@@ -158,19 +159,9 @@ TAB.games = () => {
       <td><button class="btn white xs" data-act="gHide" data-id="${g.id}">${g.hidden ? '다시 보이기' : '숨기기'}</button></td>
     </tr>`).join('')}
     </tbody></table></div>
-    <div class="form-row"><input id="gNew" class="field sm" placeholder="새 게임 이름" data-enter="gAdd" aria-label="새 게임 이름"><button class="btn primary sm" data-act="gAdd">게임 추가</button></div>
-  </section>
-  <section class="panel"><h2>쉬는 시간 놀이 <span class="muted">${always().length}종</span></h2>
-    <div class="scroll"><table class="tbl games"><thead><tr><th>이름</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>지우기</th></tr></thead><tbody>
-    ${always().map(x => `<tr>
-      <td><input class="field sm" value="${esc(x.name)}" data-ch="aName" data-id="${x.id}" aria-label="놀이 이름"></td>
-      <td><input class="field sm url" value="${esc(x.youtubeUrl)}" data-ch="aUrl" data-id="${x.id}" placeholder="https://youtu.be/…" aria-label="${esc(x.name)} 영상 주소"></td>
-      <td>${toggle(x.videoVisible, 'aVis', x.id, '영상 공개')}</td>
-      <td>${urlState(x)}</td>
-      <td><button class="btn white xs" data-act="aDel" data-id="${x.id}">지우기</button></td>
-    </tr>`).join('')}
-    </tbody></table></div>
-    <div class="form-row"><input id="aNew" class="field sm" placeholder="새 놀이 이름" data-enter="aAdd" aria-label="새 놀이 이름"><button class="btn primary sm" data-act="aAdd">놀이 추가</button></div>
+    <div class="form-row"><input id="gNew" class="field sm" placeholder="새 게임이나 놀이 이름" data-enter="gAdd" aria-label="새 게임이나 놀이 이름">
+      <select id="gNewKind" class="field sm grp" aria-label="종류"><option value="board">보드게임</option><option value="break">쉬는 시간 놀이</option></select>
+      <button class="btn primary sm" data-act="gAdd">추가</button></div>
   </section>`;
 };
 
@@ -183,6 +174,7 @@ function groupOptions(cur) {
     + (cur && !names.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : '');
 }
 CH.gGroup = el => D.updateGames(g => { byId(g.list, el.dataset.id).group = el.value; });
+CH.gKind = el => D.updateGames(g => { byId(g.list, el.dataset.id).kind = el.value === 'break' ? 'break' : 'board'; });
 // 주소 입력을 확인한다. 비우면 없음. 유튜브 주소(화면 안에서 재생)나 일반 링크(새 창)만 받는다.
 function checkUrl(el, old) {
   const v = el.value.trim();
@@ -218,24 +210,12 @@ ACT.gLock = el => D.updateGames(g => {
 ACT.gHide = el => D.updateGames(g => { const x = byId(g.list, el.dataset.id); x.hidden = !x.hidden; });
 ACT.gAdd = () => {
   const el = $('#gNew'), name = el ? el.value.trim() : '';
-  if (!name) return toast('게임 이름을 적어 주세요');
+  if (!name) return toast('이름을 적어 주세요');
+  const brk = ($('#gNewKind') || {}).value === 'break';
   el.value = '';
-  return D.updateGames(g => { g.list.push(newGame('g' + Date.now().toString(36), name, g.list.length)); }).then(() => toast('게임을 추가했어요'));
-};
-
-CH.aName = el => { const v = el.value.trim(); if (!v) return render(true); return D.updateGames(g => { byId(g.always, el.dataset.id).name = v; }); };
-CH.aUrl = el => {
-  const v = checkUrl(el, (byId(always(), el.dataset.id) || {}).youtubeUrl);
-  if (v == null) return;
-  return D.updateGames(g => { byId(g.always, el.dataset.id).youtubeUrl = v; }).then(() => toast(v ? '주소를 저장했어요' : '주소를 비웠어요'));
-};
-ACT.aVis = el => D.updateGames(g => { const x = byId(g.always, el.dataset.id); x.videoVisible = !x.videoVisible; });
-ACT.aDel = el => D.updateGames(g => { g.always = g.always.filter(x => x.id !== el.dataset.id); });
-ACT.aAdd = () => {
-  const el = $('#aNew'), name = el ? el.value.trim() : '';
-  if (!name) return toast('놀이 이름을 적어 주세요');
-  el.value = '';
-  return D.updateGames(g => { g.always.push(newAlways('a' + Date.now().toString(36), name)); }).then(() => toast('놀이를 추가했어요'));
+  return D.updateGames(g => {
+    g.list.push(newGame((brk ? 'b' : 'g') + Date.now().toString(36), name, g.list.length, brk ? '쉬는시간' : '', false, brk ? 'break' : 'board'));
+  }).then(() => toast(brk ? '놀이를 추가했어요' : '게임을 추가했어요'));
 };
 
 ACT.vPreview = el => openModal({ type: 'preview', url: el.dataset.url, name: el.dataset.name });
@@ -282,6 +262,17 @@ MODALS.tReview = m => {
   const r = m.review;
   if (!r) return `<div class="sheet narrow" role="dialog"><h2>리뷰를 찾을 수 없어요</h2><button class="btn primary wide" data-act="closeModal">확인</button></div>`;
   const qs = cfg().selfQuestions, lv = ['', '아쉬워요', '보통이에요', '잘했어요'], df = ['', '쉬워요', '딱 좋아요', '어려워요'];
+  if (r.kind === 'break') {
+    return `<div class="sheet" role="dialog" aria-label="놀이 표시 내용">
+    <header class="sheet-head"><h2>${esc(label(r.studentNo))} · ${esc(r.gameName)}</h2><button class="btn white sm" data-act="closeModal">닫기</button></header>
+    <dl class="dl">
+      <dt>종류</dt><dd>쉬는 시간 놀이 표시</dd>
+      <dt>표시한 날</dt><dd>${esc(r.date)}${r.isFirst ? '' : ' (또 했어요)'}</dd>
+      <dt>함께한 친구</dt><dd>${nums(r.playedWith || [])}</dd>
+    </dl>
+    <div class="row8 between"><span class="muted">취소하면 이 학생의 참여 체크도 풀려요.</span><button class="btn danger" data-act="rvCancel">이 표시 취소</button></div>
+  </div>`;
+  }
   return `<div class="sheet" role="dialog" aria-label="리뷰 내용">
     <header class="sheet-head"><h2>${esc(label(r.studentNo))} · ${esc(r.gameName)}</h2><button class="btn white sm" data-act="closeModal">닫기</button></header>
     <dl class="dl">
@@ -317,6 +308,10 @@ TAB.reviews = () => {
   const gameRows = games().map(g => {
     const list = rv.filter(r => r.gameId === g.id);
     if (!list.length) return '';
+    if (isBreak(g)) {
+      return `<details class="acc"><summary><b>${esc(g.name)}</b><span>쉬는 시간 놀이 · 표시 ${list.length}건</span></summary>
+      <ul class="rv-list">${list.map(r => `<li><span class="muted">${esc(label(r.studentNo))}</span> 함께한 친구: ${nums(r.playedWith || [])}</li>`).join('')}</ul></details>`;
+    }
     const diff = [1, 2, 3].map(v => list.filter(r => r.difficulty === v).length);
     return `<details class="acc"><summary><b>${esc(g.name)}</b><span>리뷰 ${list.length}건 · 별점 ${fix(avg(list.map(r => r.rating)))} · 쉬워요 ${diff[0]} / 딱 좋아요 ${diff[1]} / 어려워요 ${diff[2]}</span></summary>
       <ul class="rv-list">${list.map(r => `<li><span class="muted">${esc(label(r.studentNo))}</span> ${esc(r.comment)}</li>`).join('')}</ul></details>`;
@@ -338,11 +333,11 @@ TAB.reviews = () => {
     }).join('')}
     </tbody></table></div>
   </section>
-  <section class="panel"><h2>게임별 평가</h2>${gameRows || '<p class="empty">아직 리뷰가 없어요.</p>'}</section>
+  <section class="panel"><h2>게임별 평가와 놀이 표시</h2>${gameRows || '<p class="empty">아직 리뷰가 없어요.</p>'}</section>
   <section class="panel"><h2>학생별 자기평가 <span class="muted">3점 만점 평균</span></h2>
     <div class="scroll"><table class="tbl"><thead><tr><th>학생</th><th>리뷰 수</th>${qs.map((q, i) => `<th title="${esc(q)}">문항 ${i + 1}</th>`).join('')}<th>약속 지킴</th></tr></thead><tbody>
     ${a.map(n => {
-      const list = rv.filter(r => r.studentNo === n);
+      const list = rv.filter(r => r.studentNo === n && r.kind !== 'break');
       return `<tr><th scope="row">${esc(label(n))}</th><td>${list.length}</td>${qs.map((_, i) => `<td>${fix(avg(list.map(r => (r.self || [])[i]).filter(v => v >= 1)))}</td>`).join('')}<td>${fix(avg(list.map(r => r.pledgeKept).filter(v => v >= 1)))}</td></tr>`;
     }).join('')}
     </tbody></table></div>
@@ -365,10 +360,10 @@ ACT.praiseHide = async el => {
 
 ACT.csv = () => {
   const qs = cfg().selfQuestions;
-  const head = ['날짜', '게임', '번호', '이름', '첫 리뷰', '취소됨', '함께한 친구', ...qs.map((_, i) => `자기평가${i + 1}`), '별점', '난이도', '한 줄 평', '칭찬 대상', '칭찬 이유', '한마디', '고른 약속', '약속 지킴'];
+  const head = ['날짜', '게임', '종류', '번호', '이름', '첫 리뷰', '취소됨', '함께한 친구', ...qs.map((_, i) => `자기평가${i + 1}`), '별점', '난이도', '한 줄 평', '칭찬 대상', '칭찬 이유', '한마디', '고른 약속', '약속 지킴'];
   const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = (T.reviews || []).map(r => [
-    r.date, r.gameName, r.studentNo, (student(r.studentNo) || {}).name || '', r.isFirst ? 'O' : '', r.canceled ? 'O' : '',
+    r.date, r.gameName, r.kind === 'break' ? '쉬는 시간 놀이' : '보드게임', r.studentNo, (student(r.studentNo) || {}).name || '', r.isFirst ? 'O' : '', r.canceled ? 'O' : '',
     (r.playedWith || []).join(' '), ...qs.map((_, i) => (r.self || [])[i] || ''), r.rating, r.difficulty, r.comment,
     r.praiseTo || '', r.praiseReason, r.praiseNote, r.pledgeText, r.pledgeKept || ''
   ].map(cell).join(','));
@@ -410,7 +405,7 @@ TAB.settings = () => {
       <label>선생님 인증번호 <input class="field sm pin" value="${esc(c.teacherCode)}" maxlength="12" data-ch="cfgCode"></label></div>
   </section>
   <section class="panel"><h2>게임 순서</h2>
-    <p class="muted">탐험 게임과 쉬는 시간 놀이를 기본 운영 계획 순서로 맞춰요. 이름이 같은 게임은 영상 주소, 리뷰 기록, 열림 상태를 그대로 두고 순서만 바뀌어요. 계획에 없는 게임은 아직 열지 않았을 때만 숨김으로 바뀌어요.</p>
+    <p class="muted">보드게임과 쉬는 시간 놀이를 기본 운영 계획 순서로 맞춰요(쉬는 시간 놀이가 맨 앞). 이름이 같은 게임은 영상 주소, 리뷰 기록, 열림 상태를 그대로 두고 순서만 바뀌어요. 계획에 없는 게임은 아직 열지 않았을 때만 숨김으로 바뀌어요.</p>
     <button class="btn white" data-act="orderAsk">기본 순서로 맞추기</button>
   </section>
   <section class="panel"><h2>초기화</h2>
