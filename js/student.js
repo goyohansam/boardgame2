@@ -2,7 +2,7 @@
 import { S, VIEWS, MODALS, ACT, IN, esc, icon, GAME_ICONS, render, renderModal, openModal, closeModal, go, toast, confetti, fail } from './ui.js';
 import * as D from './data.js';
 import * as L from './logic.js';
-import { cfg, games, openGames, game, isBreak, students, active, student, label } from './sel.js';
+import { cfg, games, openGames, game, isBreak, students, active, student, label, social, gauge } from './sel.js';
 
 export const logo = (size = 52) =>
   `<span class="logo" style="width:${size}px;height:${size}px">${icon('dice', Math.round(size * 0.62))}</span>`;
@@ -168,6 +168,13 @@ VIEWS.home = () => {
   const prog = open.filter(g => !g.completedAt);
   const left = open.filter(g => !L.counted(g, S.me)).length;
   const stars = (cfg().weeklyStars || []).filter(no => student(no));
+  const manners = (cfg().weeklyManners || []).filter(no => student(no));
+  // 학급 어울림: 반 전체 숫자만 보여 준다. 다음 보상 조건이 있으면 함께 알려 준다.
+  const gz = gauge();
+  const needs = all.filter(g => g.status === 'locked' && g.need > gz.pct).map(g => g.need);
+  const gaugeRow = `<div class="gauge"><b>우리 반 어울림</b><div class="bar light"><i style="width:${gz.pct}%"></i></div>
+        <span><b>${gz.pct}%</b> · 서로 어울린 짝 ${gz.met}/${gz.total}</span>
+        ${needs.length ? `<span class="gauge-next">${Math.min(...needs)}%가 되면 새 게임이 열려요</span>` : ''}</div>`;
   // 내가 아직 안 한 게임을 앞에 둔다(같은 묶음 안에서는 원래 순서).
   const sorted = [...open].sort((x, y) => Number(L.counted(x, S.me)) - Number(L.counted(y, S.me)));
   const boards = sorted.filter(g => !isBreak(g)), breaks = sorted.filter(isBreak);
@@ -199,13 +206,15 @@ VIEWS.home = () => {
           <div class="bar light"><i style="width:${a.length ? Math.round(L.countIn(g, a) / a.length * 100) : 0}%"></i></div></div>`).join('')}</div>
         <div class="badges">
           <div class="badge yellow">${left ? `나는 ${left}개 남았어요` : '열린 게임을 다 했어요!'}</div>
-          ${stars.length ? `<div class="badge purple">${icon('crown', 20)}이번 주 협력왕 <b>${stars.map(n => esc(label(n))).join(' · ')}</b></div>` : ''}
+          ${stars.length ? `<div class="badge purple">${icon('crown', 20)}이번 주 협력마스터 <b>${stars.map(n => esc(label(n))).join(' · ')}</b></div>` : ''}
+          ${manners.length ? `<div class="badge green">${icon('heart', 20)}이번 주 매너마스터 <b>${manners.map(n => esc(label(n))).join(' · ')}</b></div>` : ''}
         </div>
       </div>
       <div class="track"><span>출발</span>
         <div class="dots" role="img" aria-label="${all.length}칸 중 ${doneCnt}칸 완료, ${prog.length}칸 진행 중">${all.map(g =>
           `<i class="${g.status === 'open' ? (g.completedAt ? 'd' : 'p') : ''}"></i>`).join('')}</div>
         <span>도착</span></div>
+      ${gaugeRow}
     </section>
 
     ${boards.length || !breaks.length ? boardSec + breakSec : breakSec /* 놀이만 열려 있으면 놀이를 먼저 보여 준다 */}
@@ -297,7 +306,7 @@ const FACES = [[3, 'good', '잘했어요'], [2, 'soso', '보통이에요'], [1, 
 const faces = (act, cur, extra = '') => `<div class="faces">${FACES.map(([v, ic, text]) =>
   `<button class="face ${cur === v ? 'on' : ''}" data-act="${act}" data-v="${v}" ${extra} aria-pressed="${cur === v}">${icon(ic, 34)}<span>${text}</span></button>`).join('')}</div>`;
 
-const STEP_TITLES = ['누구랑 했나요?', '협력과 소통 돌아보기', '이 게임 어땠나요?', '협력왕을 칭찬해요', '약속과 정리 확인'];
+const STEP_TITLES = ['누구랑 했나요?', '협력과 소통 돌아보기', '이 게임 어땠나요?', '매너마스터를 칭찬해요', '약속과 정리 확인'];
 const DIFFS = [[1, '쉬워요'], [2, '딱 좋아요'], [3, '어려워요']];
 
 const STEPS = [
@@ -319,12 +328,12 @@ const STEPS = [
       <div id="rvHint" class="hint ${h.cls}">${h.msg}</div></div>`;
   },
 
-  d => `<div class="q"><div class="q-text">함께한 친구 중 협력왕 1명을 골라요</div>
+  d => `<div class="q"><div class="q-text">함께한 친구 중 매너가 좋았던 친구 1명을 골라요</div>
       <div class="chips">${d.playedWith.map(n => `<button class="chip-btn ${d.praiseTo === n ? 'on' : ''}" data-act="rvPraiseTo" data-no="${n}" aria-pressed="${d.praiseTo === n}">${esc(label(n))}</button>`).join('')}</div></div>
     <div class="q"><div class="q-text">어떤 점이 좋았나요?</div>
       <div class="chips">${cfg().praiseReasons.map(r => `<button class="chip-btn ${d.praiseReason === r ? 'on' : ''}" data-act="rvReason" data-r="${esc(r)}" aria-pressed="${d.praiseReason === r}">${esc(r)}</button>`).join('')}</div></div>
     <div class="q"><label class="q-text" for="rvNote">친구에게 한마디 (쓰지 않아도 돼요)</label>
-      <input id="rvNote" class="field" maxlength="50" data-in="rvNote" value="${esc(d.praiseNote)}" placeholder="예: 규칙 알려 줘서 고마워!"></div>`,
+      <input id="rvNote" class="field" maxlength="50" data-in="rvNote" value="${esc(d.praiseNote)}" placeholder="예: 끝까지 같이 정리해 줘서 고마워!"></div>`,
 
   d => `${S.pledge ? `<div class="q"><div class="q-text">오늘 고른 약속을 지켰나요?</div><div class="quote">${esc(S.pledge.text)}</div>${faces('rvKept', d.pledgeKept)}</div>` : ''}
     <div class="q"><div class="q-text">정리를 확인하고 모두 눌러요</div>
@@ -405,13 +414,13 @@ MODALS.done = m => `<div class="sheet narrow center" role="dialog" aria-label="�
 </div>`;
 
 // ───────── 쉬는 시간 놀이: 했어요 표시 ─────────
-// 리뷰 대신 '누구랑 했는지'만 고른다. 표시는 리뷰와 같은 곳에 kind: 'break'로 저장되고,
+// 리뷰 대신 '누구랑 했는지'를 고르고, 원하면 매너가 좋았던 친구를 칭찬한다. 표시는 리뷰와 같은 곳에 kind: 'break'로 저장되고,
 // 참여 체크와 다음 게임 열림은 보드게임과 똑같이 처리된다.
 
 ACT.breakMark = el => {
   const g = game(el.dataset.id);
   if (!g || g.hidden || g.status !== 'open') return toast('지금은 표시할 수 없는 놀이예요');
-  S.bm = { gameId: g.id, playedWith: [] };
+  S.bm = { gameId: g.id, playedWith: [], praiseTo: null, praiseReason: '' };
   openModal({ type: 'breakMark', sticky: true });
 };
 
@@ -425,26 +434,39 @@ MODALS.breakMark = () => {
     <p class="lead">같이 한 친구를 모두 눌러요</p>
     <div class="chips">${active().filter(n => n !== S.me).map(n =>
       `<button class="chip-btn ${d.playedWith.includes(n) ? 'on' : ''}" data-act="bmFriend" data-no="${n}" aria-pressed="${d.playedWith.includes(n)}">${esc(label(n))}</button>`).join('')}</div>
-    <button class="btn primary big wide" data-act="bmSubmit" ${d.playedWith.length ? '' : 'disabled'}>했어요 표시하기</button>
+    ${d.playedWith.length ? `<div class="q"><div class="q-text">매너가 좋았던 친구가 있나요? <span class="muted">고르지 않아도 돼요</span></div>
+      <div class="chips">${d.playedWith.map(n => `<button class="chip-btn ${d.praiseTo === n ? 'on' : ''}" data-act="bmPraiseTo" data-no="${n}" aria-pressed="${d.praiseTo === n}">${esc(label(n))}</button>`).join('')}</div>
+      ${d.praiseTo ? `<div class="chips">${cfg().praiseReasons.map(r => `<button class="chip-btn ${d.praiseReason === r ? 'on' : ''}" data-act="bmReason" data-r="${esc(r)}" aria-pressed="${d.praiseReason === r}">${esc(r)}</button>`).join('')}</div>` : ''}
+    </div>` : ''}
+    <button class="btn primary big wide" data-act="bmSubmit" ${bmValid(d) ? '' : 'disabled'}>했어요 표시하기</button>
   </div>`;
 };
+// 친구를 1명 이상 고르고, 칭찬할 친구를 골랐다면 이유도 골라야 한다.
+const bmValid = d => d.playedWith.length > 0 && (!d.praiseTo || !!d.praiseReason);
 
 ACT.bmFriend = el => {
   const d = S.bm, n = Number(el.dataset.no);
   d.playedWith = d.playedWith.includes(n) ? d.playedWith.filter(x => x !== n) : [...d.playedWith, n];
+  if (!d.playedWith.includes(d.praiseTo)) { d.praiseTo = null; d.praiseReason = ''; }
   renderModal();
 };
+ACT.bmPraiseTo = el => {
+  const d = S.bm, n = Number(el.dataset.no);
+  if (d.praiseTo === n) { d.praiseTo = null; d.praiseReason = ''; } else d.praiseTo = n; // 다시 누르면 고르기 취소
+  renderModal();
+};
+ACT.bmReason = el => { S.bm.praiseReason = el.dataset.r; renderModal(); };
 
 ACT.bmSubmit = async () => {
   const d = S.bm;
-  if (sending || !d || !d.playedWith.length) return;
+  if (sending || !d || !bmValid(d)) return;
   const g = game(d.gameId);
   sending = true;
   try {
     const doc = await D.submitReview({
       kind: 'break', gameId: d.gameId, gameName: g ? g.name : '', studentNo: S.me,
       playedWith: [...d.playedWith], self: [], rating: 0, difficulty: 0, comment: '',
-      praiseTo: null, praiseReason: '', praiseNote: '',
+      praiseTo: d.praiseTo, praiseReason: d.praiseTo ? d.praiseReason : '', praiseNote: '',
       pledgeText: S.pledge ? S.pledge.text : '', pledgeKept: 0, cleanup: []
     });
     S.bm = null; S.rec = null;
@@ -475,6 +497,17 @@ VIEWS.record = () => {
     const d = g.done.includes(me), p = g.passed.includes(me);
     return `<div class="st-tile ${d ? 'done' : p ? 'pass' : ''}"><span class="st-mark">${d ? icon('check', 30) : p ? '패스' : ''}</span><span>${esc(g.name)}</span></div>`;
   }).join('');
+  // 나의 어울림: 내 점수와 어울린 친구는 나에게만 보인다.
+  const a = active(), so = L.socialOf(social(), me, a), pend = L.pendingOf(social(), me, L.todayKey());
+  const met = new Map(so.friends.map(f => [f.no, f.n]));
+  const socialPanel = `<section class="panel"><h2>나의 어울림 <span class="muted">나만 볼 수 있어요</span></h2>
+      <div class="score-row"><div class="score">${L.fmtScore(so.score)}<small>점</small></div>
+        <div><div>서로 어울린 친구 <b>${so.friends.length}/${a.length - 1}명</b></div>
+          <div class="muted">처음 같이 한 친구는 ${L.FIRST_MEET}점, 같은 친구와 다시 하면 하루에 ${L.AGAIN_MEET}점이에요. 같은 날 같은 게임에서 서로를 골라야 점수가 돼요.</div></div></div>
+      <div class="chips">${a.filter(n => n !== me).map(n => met.has(n)
+        ? `<span class="who done">${icon('check', 16)}${esc(label(n))} · ${met.get(n)}번</span>` : `<span class="who">${esc(label(n))}</span>`).join('')}</div>
+      ${pend.length ? `<p class="muted">오늘 확인을 기다리는 친구: ${pend.map(p => `${esc(label(p.no))}(${esc((game(p.gameId) || {}).name || '')})`).join(', ')}. 친구도 나를 고르면 점수가 돼요.</p>` : ''}
+    </section>`;
   let body = '<p class="empty">불러오는 중이에요…</p>';
   if (r) {
     const reasons = {};
@@ -485,7 +518,7 @@ VIEWS.record = () => {
       return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0;
     });
     body = `${r.error ? '<p class="empty">기록을 불러오지 못했어요. 잠시 뒤에 다시 해 볼까요?</p>' : ''}
-    <section class="panel"><h2>받은 칭찬 <span class="muted">${r.praise.length}개</span></h2>
+    <section class="panel"><h2>받은 매너 칭찬 <span class="muted">${r.praise.length}개 · 칭찬해 준 친구 ${new Set(r.praise.map(p => p.studentNo)).size}명</span></h2>
       ${r.praise.length ? `<div class="chips">${Object.entries(reasons).map(([k, v]) => `<span class="who done">${esc(k)} × ${v}</span>`).join('')}</div>
         <ul class="notes">${r.praise.filter(p => p.praiseNote).map(p => `<li><span>${esc(p.praiseNote)}</span><span class="muted">${esc(label(p.studentNo))}</span></li>`).join('')}</ul>`
       : '<p class="empty">아직 받은 칭찬이 없어요. 오늘 친구를 먼저 도와 볼까요?</p>'}</section>
@@ -507,6 +540,7 @@ VIEWS.record = () => {
     </header>
     <section class="panel"><h2>스탬프판 <span class="muted">${open.filter(g => g.done.includes(me)).length}개 모았어요</span></h2>
       <div class="st-grid">${tiles || '<p class="empty">아직 열린 게임이 없어요.</p>'}</div></section>
+    ${socialPanel}
     ${body}
   </div>`;
 };

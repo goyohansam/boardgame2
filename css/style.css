@@ -299,3 +299,14 @@ mark { background: var(--accent); color: inherit; border-radius: 12px; padding: 
 
 /* 교사 게임 표: 묶음 고르기 칸 */
 .tbl.games td .field.grp { min-width: 104px; width: auto; }
+
+/* 어울림 */
+.gauge { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 18px; }
+.gauge .bar { flex: 1; min-width: 160px; }
+.gauge-next { background: var(--lemon); border-radius: 14px; padding: 2px 12px; font-size: 17px; }
+.badge.green { background: var(--leaf); font-size: 17px; }
+.score-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.score-row > div:last-child { flex: 1; min-width: 240px; }
+.score { font-family: var(--title); font-size: 56px; line-height: 1; background: var(--lemon); border-radius: 24px; padding: 14px 22px; white-space: nowrap; }
+.score small { font-size: 24px; margin-left: 4px; }
+.tbl.games td .field.need { min-width: 76px; width: 76px; }

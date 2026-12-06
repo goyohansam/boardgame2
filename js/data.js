@@ -4,6 +4,7 @@
 //   app/config    앱 설정(인증번호, 동시 진행 개수, 약속 문구, 평가 문항 …)
 //   app/games     { list: 게임 배열(순서 = 배열 순서). 보드게임과 쉬는 시간 놀이(kind: 'break')가 한 줄로 들어 있다 }
 //   app/students  { list: 학생 배열 }
+//   app/social    어울림 기록(오늘의 '누구랑 했는지'와 짝별 만난 날 수). 리뷰 제출 때 함께 갱신된다
 //   reviews/{gameId}_{번호}            첫 리뷰
 //   reviews/{gameId}_{번호}_{시각}     추가 리뷰('또 했어요')
 //   pledges/{날짜}_{번호}              하루 한 번 약속 확인 기록
@@ -11,12 +12,12 @@
 // 게임 상태를 문서 하나(app/games)에 모아 두어, 리뷰 제출과 '다음 게임 열기'가
 // 한 트랜잭션에서 처리되고 학생 기기는 문서 하나만 구독하면 된다.
 import * as L from './logic.js';
-import { seedConfig, seedGames, seedStudents, newGame, LEGACY_GROUPS } from './seed.js';
+import { seedConfig, seedGames, seedStudents, newGame, LEGACY_GROUPS, DEFAULT_GROUPS, OLD_GROUPS, OLD_PRAISE_REASONS } from './seed.js';
 
-const P = { cfg: 'app/config', games: 'app/games', students: 'app/students' };
+const P = { cfg: 'app/config', games: 'app/games', students: 'app/students', social: 'app/social' };
 let A = null;
 
-export const state = { cfg: null, games: null, students: null };
+export const state = { cfg: null, games: null, students: null, social: null };
 const listeners = new Set();
 export const onChange = fn => { listeners.add(fn); };
 
@@ -28,13 +29,26 @@ export const onChange = fn => { listeners.add(fn); };
 export function migrateBreak(games) {
   if (!games.always || !games.always.length) return false;
   const ids = new Set(games.list.map(g => g.id));
-  const moved = games.always.map((a, i) => ({
-    ...newGame(ids.has(a.id) ? `${a.id}b` : a.id, a.name, i, '쉬는시간', false, 'break'),
-    youtubeUrl: a.youtubeUrl || '', videoVisible: a.videoVisible !== false
-  }));
+  const moved = games.always.map((a, i) => {
+    const g = {
+      ...newGame(ids.has(a.id) ? `${a.id}b` : a.id, a.name, i, '쉬는시간', false, 'break'),
+      youtubeUrl: a.youtubeUrl || '', videoVisible: a.videoVisible !== false
+    };
+    delete g.need; // 보상 조건은 '정한 적 없음'으로 둔다(기본 순서로 맞출 때 기본값이 들어간다)
+    return g;
+  });
   games.list = [...moved, ...games.list];
   games.always = [];
   return true;
+}
+
+// 저장된 설정이 예전 기본값 그대로면 새 기본값으로 바꾼다. 교사가 고친 값은 건드리지 않는다.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+export function migrateConfig(cfg) {
+  let changed = false;
+  if (same(cfg.praiseReasons, OLD_PRAISE_REASONS)) { cfg.praiseReasons = seedConfig().praiseReasons; changed = true; }
+  if (same(cfg.groups, OLD_GROUPS)) { cfg.groups = [...DEFAULT_GROUPS]; changed = true; }
+  return changed;
 }
 
 export async function init(adapter) {
@@ -43,10 +57,11 @@ export async function init(adapter) {
   await A.runTx(async t => {
     const c = await t.get(P.cfg), g = await t.get(P.games), s = await t.get(P.students);
     const moved = g ? migrateBreak(g) : false;
-    if (c && g && s && !moved) return;
+    const tuned = c ? migrateConfig(c) : false;
+    if (c && g && s && !moved && !tuned) return;
     const cfg = c || seedConfig(), games = g || seedGames(), students = s || seedStudents();
     if (!g) L.recompute(games.list, students.list, cfg);
-    if (!c) t.set(P.cfg, cfg);
+    if (!c || tuned) t.set(P.cfg, cfg);
     if (!g || moved) t.set(P.games, games);
     if (!s) t.set(P.students, students);
   });
@@ -63,21 +78,27 @@ export async function init(adapter) {
     A.watchDoc(P.cfg, got('cfg'), reject);
     A.watchDoc(P.games, got('games'), reject);
     A.watchDoc(P.students, got('students'), reject);
+    // 어울림 문서는 아직 없을 수 있다(없으면 빈 것으로 본다).
+    A.watchDoc(P.social, value => { state.social = value; if (ready) listeners.forEach(fn => fn('social')); }, reject);
   });
 }
 
 /**
- * 설정·게임·학생 문서를 읽고, fn으로 고친 뒤, 완료 판정과 자동 열림을 다시 계산해 저장한다.
+ * 설정·게임·학생·어울림 문서를 읽고, fn으로 고친 뒤, 완료 판정과 자동 열림을 다시 계산해 저장한다.
  * 바뀐 문서만 쓴다. fn 안에서는 t.set으로 다른 문서(리뷰 등)도 함께 쓸 수 있다.
  */
 export function mutate(fn) {
   return A.runTx(async t => {
-    const d = { cfg: await t.get(P.cfg), games: await t.get(P.games), students: await t.get(P.students) };
-    const before = { cfg: JSON.stringify(d.cfg), games: JSON.stringify(d.games), students: JSON.stringify(d.students) };
+    const d = {
+      cfg: await t.get(P.cfg), games: await t.get(P.games), students: await t.get(P.students),
+      social: (await t.get(P.social)) || L.emptySocial()
+    };
+    const before = { cfg: JSON.stringify(d.cfg), games: JSON.stringify(d.games), students: JSON.stringify(d.students), social: JSON.stringify(d.social) };
     migrateBreak(d.games);
     const result = fn(d, t);
-    L.recompute(d.games.list, d.students.list, d.cfg);
-    for (const k of ['cfg', 'games', 'students']) {
+    // 학급 어울림이 보상 조건에 닿으면 그 게임도 이때 열린다.
+    L.recompute(d.games.list, d.students.list, d.cfg, Date.now(), L.gaugeOf(d.social, L.activeNos(d.students.list)).pct);
+    for (const k of ['cfg', 'games', 'students', 'social']) {
       if (JSON.stringify(d[k]) !== before[k]) t.set(P[k], d[k]);
     }
     return result;
@@ -97,6 +118,7 @@ export function submitReview(r) {
     const id = isFirst ? `${r.gameId}_${r.studentNo}` : `${r.gameId}_${r.studentNo}_${now}`;
     const doc = { ...r, id, isFirst, canceled: false, praiseHidden: false, createdAt: now, date: L.todayKey() };
     t.set('reviews/' + id, doc);
+    L.addClaim(d.social, doc.date, r.gameId, r.studentNo, r.playedWith || []); // 어울림 기록
     if (isFirst) {
       g.done.push(r.studentNo);
       g.passed = g.passed.filter(n => n !== r.studentNo); // 패스였다면 리뷰로 바뀐다
@@ -129,6 +151,12 @@ export function cancelReview(review) {
       if (g) g.done = g.done.filter(n => n !== review.studentNo);
     }
   });
+}
+
+// 전체 리뷰로 어울림 기록을 다시 만든다. 리뷰를 취소한 뒤나, 이 기능을 넣기 전 기록을 반영할 때 쓴다.
+export async function rebuildSocial() {
+  const built = L.buildSocial(await A.getAll('reviews'), L.todayKey());
+  await mutate(d => { d.social = built; });
 }
 
 export const setPraiseHidden = (review, hidden) =>
@@ -175,7 +203,8 @@ export function applyDefaultGames() {
         ...ex, name: sg.name, kind: sg.kind, hidden: untouched ? sg.hidden : ex.hidden,
         // 교사가 직접 고른 묶음은 그대로 두고, 비어 있거나 예전 이름이거나 종류가 바뀔 때만 기본 묶음을 넣는다
         group: ex.group && sameKind && !Object.prototype.hasOwnProperty.call(LEGACY_GROUPS, ex.group) ? ex.group : sg.group,
-        youtubeUrl: ex.youtubeUrl || sg.youtubeUrl // 비어 있을 때만 기본 링크를 넣는다
+        youtubeUrl: ex.youtubeUrl || sg.youtubeUrl, // 비어 있을 때만 기본 링크를 넣는다
+        need: ex.need != null ? ex.need : sg.need   // 보상 조건도 정한 적이 없을 때만 기본값을 넣는다
       };
     });
     d.games.list = [...list, ...old.filter(g => !used.has(g.id))];
@@ -188,7 +217,8 @@ export async function resetProgress() {
   await A.deleteAll('reviews');
   await A.deleteAll('pledges');
   await mutate(d => {
-    d.cfg.weeklyStars = [];
+    d.cfg.weeklyStars = []; d.cfg.weeklyManners = [];
+    d.social = L.emptySocial();
     d.games.list.forEach(g => {
       g.status = 'locked'; g.held = false; g.openedAt = null; g.completedAt = null; g.done = []; g.passed = [];
     });

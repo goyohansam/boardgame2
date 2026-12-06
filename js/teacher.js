@@ -2,7 +2,7 @@
 import { S, VIEWS, MODALS, ACT, CH, $, esc, icon, render, renderModal, openModal, closeModal, go, toast, fail } from './ui.js';
 import * as D from './data.js';
 import * as L from './logic.js';
-import { cfg, allGames, games, openGames, game, isBreak, students, active, student, label, groupNames, groupOf } from './sel.js';
+import { cfg, allGames, games, openGames, game, isBreak, students, active, student, label, groupNames, groupOf, social, gauge } from './sel.js';
 import { newGame } from './seed.js';
 import { enter, logo } from './student.js';
 
@@ -39,6 +39,8 @@ async function loadTeacher() {
   try {
     const [reviews, pledges] = await Promise.all([D.allReviews(), D.pledgesOn(L.todayKey())]);
     T.reviews = reviews; T.pledges = pledges;
+    // 어울림 기록이 아직 없는데 리뷰가 있으면(기능을 넣기 전 기록) 한 번 만들어 둔다.
+    if (!D.state.social && reviews.length) await D.rebuildSocial();
   } catch (e) { fail(e); }
   if (S.view === 'teacher') render();
 }
@@ -86,6 +88,7 @@ TAB.today = () => {
   return `
   <section class="panel"><h2>진행</h2>
     <p class="sum"><b>${all.length}개 중 ${open.filter(g => g.completedAt).length}개</b> 전원 완료 · 열린 게임 ${open.length}개 · 동시 진행 ${cfg().concurrentCount}개${cfg().autoOpen ? '' : ' · 자동 열림 꺼짐'}</p>
+    <p class="sum">우리 반 어울림 <b>${gauge().pct}%</b> · 서로 어울린 짝 ${gauge().met}/${gauge().total}</p>
     <table class="tbl"><thead><tr><th>진행 중인 게임</th><th>한 학생</th><th>아직 안 한 학생</th></tr></thead><tbody>
     ${prog.map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${L.countIn(g, a)}/${a.length}</td><td>${nums(a.filter(n => !L.counted(g, n)))}</td></tr>`).join('') || '<tr><td colspan="3">진행 중인 게임이 없어요.</td></tr>'}
     </tbody></table>
@@ -141,10 +144,11 @@ TAB.games = () => {
       <span class="gap"></span>
       <span>자동 열림</span>${toggle(c.autoOpen, 'autoToggle', '', '자동 열림')}
     </div>
+    <p class="muted">보상 조건을 적은 게임은 우리 반 어울림(지금 ${gauge().pct}%)이 그 값에 닿아야 자동으로 열려요. '지금 열기'는 조건과 상관없이 열어요.</p>
     <p class="muted">아직 전원이 끝내지 않은 열린 게임과 놀이가 이 개수가 되도록 순서대로 엽니다. 쉬는 시간 놀이도 함께 세므로, 열린 놀이를 모두가 표시해야 다음 놀이나 게임이 열려요. 한 번 열린 것은 다시 잠기지 않고 쌓입니다. 개수를 올리면 바로 더 열려요.</p>
   </section>
   <section class="panel"><h2>게임과 놀이 <span class="muted">보드게임 ${games().filter(g => !isBreak(g)).length}종 · 쉬는 시간 놀이 ${games().filter(isBreak).length}종</span></h2>
-    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>종류</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
+    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>종류</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>보상 조건<br>(어울림 %)</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
     ${list.map((g, i) => `<tr class="${g.hidden ? 'off' : ''}">
       <td class="nowrap">${i + 1} <button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}>${icon('up', 16)}</button><button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="1" aria-label="아래로" ${i === list.length - 1 ? 'disabled' : ''}>${icon('down', 16)}</button></td>
       <td><select class="field sm grp" data-ch="gKind" data-id="${g.id}" aria-label="${esc(g.name)} 종류"><option value="board" ${isBreak(g) ? '' : 'selected'}>보드게임</option><option value="break" ${isBreak(g) ? 'selected' : ''}>쉬는 시간</option></select></td>
@@ -152,6 +156,7 @@ TAB.games = () => {
       <td><input class="field sm" value="${esc(g.name)}" data-ch="gName" data-id="${g.id}" aria-label="게임 이름"></td>
       <td class="nowrap">${g.hidden ? '숨김' : g.status === 'open' ? (g.completedAt ? '<span class="tagp done">전원 완료</span>' : '<span class="tagp open">열림</span>') : `<span class="tagp">잠김${g.held ? '(직접)' : ''}</span>`}</td>
       <td class="nowrap">${g.status === 'open' ? `${L.countIn(g, a)}/${a.length}` : ''}</td>
+      <td><input class="field sm need" type="number" min="0" max="100" step="5" value="${g.need > 0 ? g.need : ''}" placeholder="없음" data-ch="gNeed" data-id="${g.id}" aria-label="${esc(g.name)} 보상 조건"></td>
       <td><input class="field sm url" value="${esc(g.youtubeUrl)}" data-ch="gUrl" data-id="${g.id}" placeholder="https://youtu.be/…" aria-label="${esc(g.name)} 영상 주소"></td>
       <td>${toggle(g.videoVisible, 'gVis', g.id, '영상 공개')}</td>
       <td>${urlState(g)}</td>
@@ -174,6 +179,10 @@ function groupOptions(cur) {
     + (cur && !names.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : '');
 }
 CH.gGroup = el => D.updateGames(g => { byId(g.list, el.dataset.id).group = el.value; });
+CH.gNeed = el => {
+  const v = Math.max(0, Math.min(100, Math.round(Number(el.value) || 0)));
+  return D.updateGames(g => { byId(g.list, el.dataset.id).need = v; }).then(() => toast(v ? `어울림 ${v}%에 열리도록 했어요` : '보상 조건을 없앴어요'));
+};
 CH.gKind = el => D.updateGames(g => { byId(g.list, el.dataset.id).kind = el.value === 'break' ? 'break' : 'board'; });
 // 주소 입력을 확인한다. 비우면 없음. 유튜브 주소(화면 안에서 재생)나 일반 링크(새 창)만 받는다.
 function checkUrl(el, old) {
@@ -269,6 +278,7 @@ MODALS.tReview = m => {
       <dt>종류</dt><dd>쉬는 시간 놀이 표시</dd>
       <dt>표시한 날</dt><dd>${esc(r.date)}${r.isFirst ? '' : ' (또 했어요)'}</dd>
       <dt>함께한 친구</dt><dd>${nums(r.playedWith || [])}</dd>
+      <dt>매너 칭찬</dt><dd>${r.praiseTo ? `${esc(label(r.praiseTo))} · ${esc(r.praiseReason)}` : '-'}</dd>
     </dl>
     <div class="row8 between"><span class="muted">취소하면 이 학생의 참여 체크도 풀려요.</span><button class="btn danger" data-act="rvCancel">이 표시 취소</button></div>
   </div>`;
@@ -280,7 +290,7 @@ MODALS.tReview = m => {
       <dt>함께한 친구</dt><dd>${nums(r.playedWith || [])}</dd>
       <dt>자기평가</dt><dd>${(r.self || []).map((v, i) => `${esc(qs[i] || `문항 ${i + 1}`)}: <b>${lv[v] || '-'}</b>`).join('<br>')}</dd>
       <dt>게임 평가</dt><dd>별 ${r.rating}개 · ${df[r.difficulty] || '-'}<br>${esc(r.comment)}</dd>
-      <dt>협력왕 칭찬</dt><dd>${r.praiseTo ? esc(label(r.praiseTo)) : '-'} · ${esc(r.praiseReason)}${r.praiseNote ? `<br>${esc(r.praiseNote)}` : ''}</dd>
+      <dt>매너 칭찬</dt><dd>${r.praiseTo ? esc(label(r.praiseTo)) : '-'} · ${esc(r.praiseReason)}${r.praiseNote ? `<br>${esc(r.praiseNote)}` : ''}</dd>
       <dt>약속</dt><dd>${r.pledgeText ? `${esc(r.pledgeText)} → <b>${lv[r.pledgeKept] || '-'}</b>` : '-'}</dd>
     </dl>
     <div class="row8 between"><span class="muted">취소하면 이 학생의 참여 체크도 풀려요.</span><button class="btn danger" data-act="rvCancel">이 리뷰 취소</button></div>
@@ -290,6 +300,7 @@ ACT.rvCancel = async () => {
   const r = S.modal && S.modal.review;
   if (!r) return;
   await D.cancelReview(r);
+  await D.rebuildSocial(); // 취소한 기록을 어울림 점수에서도 뺀다
   closeModal();
   toast('리뷰를 취소했어요');
   return loadTeacher();
@@ -303,7 +314,8 @@ const fix = n => (n ? n.toFixed(1) : '-');
 TAB.reviews = () => {
   if (!T.reviews) return '<section class="panel"><p class="empty">불러오는 중이에요…</p></section>';
   const a = active(), rv = liveReviews(), c = cfg(), qs = c.selfQuestions;
-  const starsSet = new Set(c.weeklyStars || []);
+  const starsSet = new Set(c.weeklyStars || []), mannerSet = new Set(c.weeklyManners || []);
+  const so = social(), gz = gauge();
   const praised = T.reviews.filter(r => !r.canceled && r.praiseTo);
   const gameRows = games().map(g => {
     const list = rv.filter(r => r.gameId === g.id);
@@ -317,18 +329,32 @@ TAB.reviews = () => {
       <ul class="rv-list">${list.map(r => `<li><span class="muted">${esc(label(r.studentNo))}</span> ${esc(r.comment)}</li>`).join('')}</ul></details>`;
   }).join('');
   return `
-  <section class="panel"><h2>이번 주 협력왕</h2>
-    <p class="muted">누른 학생이 학생 홈 진행판 옆에 표시돼요. 다시 누르면 지정이 풀려요.</p>
+  <section class="panel"><h2>이번 주 협력마스터</h2>
+    <p class="muted">여러 친구와 잘 어울리며 협력한 학생을 골라 주세요(아래 어울림 표 참고). 누른 학생이 학생 홈 진행판 옆에 표시되고, 다시 누르면 풀려요.</p>
     <div class="chips">${a.map(n => `<button class="chip-btn ${starsSet.has(n) ? 'on' : ''}" data-act="starToggle" data-no="${n}" aria-pressed="${starsSet.has(n)}">${esc(label(n))}</button>`).join('')}</div>
   </section>
-  <section class="panel"><h2>칭찬 현황</h2>
-    <div class="scroll"><table class="tbl"><thead><tr><th>학생</th><th>받은 칭찬</th><th>이유</th><th>한마디 (누르면 숨김·다시 보이기)</th></tr></thead><tbody>
+  <section class="panel"><h2>이번 주 매너마스터</h2>
+    <p class="muted">매너 칭찬을 여러 친구에게 받은 학생을 골라 주세요(아래 매너 칭찬 표 참고). 누른 학생이 학생 홈 진행판 옆에 표시되고, 다시 누르면 풀려요.</p>
+    <div class="chips">${a.map(n => `<button class="chip-btn ${mannerSet.has(n) ? 'on' : ''}" data-act="mannerToggle" data-no="${n}" aria-pressed="${mannerSet.has(n)}">${esc(label(n))}</button>`).join('')}</div>
+  </section>
+  <section class="panel"><h2>어울림 <span class="muted">학생에게는 자기 점수만 보여요</span></h2>
+    <p class="sum">우리 반 어울림 <b>${gz.pct}%</b> · 서로 어울린 짝 ${gz.met}/${gz.total}</p>
+    <div class="scroll"><table class="tbl"><thead><tr><th>학생</th><th>어울림 점수</th><th>서로 어울린 친구</th><th>아직 같이 안 한 친구(번호)</th></tr></thead><tbody>
+    ${a.map(n => {
+      const x = L.socialOf(so, n, a), met = new Set(x.friends.map(f => f.no));
+      return `<tr><th scope="row">${esc(label(n))}</th><td>${L.fmtScore(x.score)}</td><td>${x.friends.length}/${a.length - 1}명</td><td>${a.filter(m => m !== n && !met.has(m)).join(', ')}</td></tr>`;
+    }).join('')}
+    </tbody></table></div>
+    <div class="form-row"><button class="btn white sm" data-act="socialRebuild">어울림 다시 계산</button><span class="muted">같은 날 같은 게임에서 서로를 고른 경우만 셉니다. 점수가 이상해 보이면 전체 기록으로 다시 계산해요.</span></div>
+  </section>
+  <section class="panel"><h2>매너 칭찬 현황</h2>
+    <div class="scroll"><table class="tbl"><thead><tr><th>학생</th><th>받은 칭찬</th><th>칭찬해 준 친구</th><th>이유</th><th>한마디 (누르면 숨김·다시 보이기)</th></tr></thead><tbody>
     ${a.map(n => {
       const got = praised.filter(r => r.praiseTo === n);
       const shown = got.filter(r => !r.praiseHidden);
       const reasons = {};
       shown.forEach(r => { reasons[r.praiseReason] = (reasons[r.praiseReason] || 0) + 1; });
-      return `<tr><th scope="row">${esc(label(n))}</th><td>${shown.length}</td><td>${Object.entries(reasons).map(([k, v]) => `${esc(k)} ${v}`).join('<br>')}</td>
+      return `<tr><th scope="row">${esc(label(n))}</th><td>${shown.length}</td><td>${new Set(shown.map(r => r.studentNo)).size}명</td><td>${Object.entries(reasons).map(([k, v]) => `${esc(k)} ${v}`).join('<br>')}</td>
         <td>${got.filter(r => r.praiseNote).map(r => `<button class="note ${r.praiseHidden ? 'off' : ''}" data-act="praiseHide" data-id="${esc(r.id)}">${esc(r.praiseNote)} <span class="muted">(${esc(label(r.studentNo))}${r.praiseHidden ? ', 숨김' : ''})</span></button>`).join('')}</td></tr>`;
     }).join('')}
     </tbody></table></div>
@@ -350,6 +376,11 @@ ACT.starToggle = el => D.updateConfig(c => {
   const n = Number(el.dataset.no), cur = c.weeklyStars || [];
   c.weeklyStars = cur.includes(n) ? cur.filter(x => x !== n) : [...cur, n];
 });
+ACT.mannerToggle = el => D.updateConfig(c => {
+  const n = Number(el.dataset.no), cur = c.weeklyManners || [];
+  c.weeklyManners = cur.includes(n) ? cur.filter(x => x !== n) : [...cur, n];
+});
+ACT.socialRebuild = async () => { await D.rebuildSocial(); toast('어울림을 다시 계산했어요'); };
 ACT.praiseHide = async el => {
   const r = (T.reviews || []).find(x => x.id === el.dataset.id);
   if (!r) return;
@@ -379,7 +410,7 @@ ACT.csv = () => {
 
 const LINES = [
   ['pledgesMind', '약속 문구 · 마음가짐'], ['pledgesCare', '약속 문구 · 관리 방법'],
-  ['selfQuestions', '협력과 소통 자기평가 문항'], ['praiseReasons', '협력왕 칭찬 이유'], ['cleanupChecks', '정리 확인 항목'],
+  ['selfQuestions', '협력과 소통 자기평가 문항'], ['praiseReasons', '매너 칭찬 이유'], ['cleanupChecks', '정리 확인 항목'],
   ['groups', '게임 묶음 이름 (게임 관리에서 고르는 항목)']
 ];
 

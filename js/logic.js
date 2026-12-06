@@ -15,9 +15,10 @@ export const isComplete = (g, active) => active.length > 0 && active.every(no =>
  * - 열린 게임은 다시 잠그지 않는다(누적).
  * - 아직 완료되지 않은 열린 게임 수가 concurrentCount보다 적으면 순서대로 다음 잠긴 게임을 연다.
  * - 교사가 직접 잠근 게임(held)은 자동으로 열지 않는다.
+ * - 보상 조건(need)이 있는 게임은 학급 어울림(gaugePct)이 그 값에 닿을 때까지 건너뛴다.
  * @returns 새로 열린 게임 id 목록
  */
-export function recompute(games, students, cfg, now = Date.now()) {
+export function recompute(games, students, cfg, now = Date.now(), gaugePct = 0) {
   const active = activeNos(students);
   const opened = [];
   for (const g of games) {
@@ -31,12 +32,82 @@ export function recompute(games, students, cfg, now = Date.now()) {
     for (const g of games) {
       if (inProgress >= k) break;
       if (g.hidden || g.status !== 'locked' || g.held) continue;
+      if (g.need > 0 && gaugePct < g.need) continue;
       g.status = 'open'; g.openedAt = now; g.completedAt = null;
       opened.push(g.id); inProgress++;
     }
   }
   return opened;
 }
+
+// ───────── 어울림 ─────────
+// social = { today: '날짜', claims: { 게임id: { 번호: [함께한 친구…] } }, pairs: { '작은번호-큰번호': { n: 만난 날 수, last: '마지막 날짜' } } }
+// claims는 오늘 것만 들고 있다. 같은 날 같은 게임에서 두 사람이 서로를 골랐을 때만 만남으로 인정하기 때문이다.
+
+export const FIRST_MEET = 3;   // 처음 같이 한 친구
+export const AGAIN_MEET = 0.5; // 같은 친구와 다시(하루 한 번)
+export const emptySocial = () => ({ today: '', claims: {}, pairs: {} });
+export const pairKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+
+// 리뷰나 놀이 표시 하나를 어울림 기록에 반영한다. social을 직접 고친다.
+export function addClaim(social, date, gameId, no, playedWith) {
+  if (social.today !== date) { social.today = date; social.claims = {}; }
+  const byGame = social.claims[gameId] || (social.claims[gameId] = {});
+  const mine = [...new Set([...(byGame[no] || []), ...playedWith])].filter(x => x !== no);
+  byGame[no] = mine;
+  for (const other of mine) {
+    if (!(byGame[other] || []).includes(no)) continue; // 친구도 나를 골라야 한다
+    const k = pairKey(no, other), p = social.pairs[k] || (social.pairs[k] = { n: 0, last: '' });
+    if (p.last !== date) { p.n += 1; p.last = date; } // 한 친구와는 하루 한 번만 센다
+  }
+}
+
+// 전체 기록으로 어울림을 처음부터 다시 만든다(리뷰 취소 뒤, 또는 기능을 넣기 전 기록 반영).
+export function buildSocial(reviews, today) {
+  const social = emptySocial();
+  const live = reviews.filter(r => !r.canceled)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
+  for (const r of live) addClaim(social, r.date, r.gameId, r.studentNo, r.playedWith || []);
+  if (social.today !== today) { social.today = today; social.claims = {}; }
+  return social;
+}
+
+// 한 학생의 어울림 점수와 어울린 친구 목록
+export function socialOf(social, no, active) {
+  const friends = []; let score = 0;
+  for (const other of active) {
+    if (other === no) continue;
+    const p = social.pairs[pairKey(no, other)];
+    if (p && p.n > 0) { friends.push({ no: other, n: p.n }); score += FIRST_MEET + AGAIN_MEET * (p.n - 1); }
+  }
+  return { score, friends };
+}
+
+// 학급 어울림: 가능한 모든 짝 가운데 한 번이라도 서로 어울린 짝의 비율
+export function gaugeOf(social, active) {
+  const total = active.length * (active.length - 1) / 2;
+  let met = 0;
+  for (let i = 0; i < active.length; i++) {
+    for (let j = i + 1; j < active.length; j++) {
+      const p = social.pairs[pairKey(active[i], active[j])];
+      if (p && p.n > 0) met++;
+    }
+  }
+  return { met, total, pct: total ? Math.floor(met / total * 100) : 0 };
+}
+
+// 오늘 내가 골랐지만 친구는 아직 나를 고르지 않은 경우
+export function pendingOf(social, no, today) {
+  if (social.today !== today) return [];
+  const out = [];
+  for (const [gameId, byGame] of Object.entries(social.claims)) {
+    for (const other of byGame[no] || []) {
+      if (!(byGame[other] || []).includes(no)) out.push({ gameId, no: other });
+    }
+  }
+  return out;
+}
+export const fmtScore = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 // 한 줄 평: 공백을 뺀 글자 수
 export const countChars = text => Array.from(String(text || '').replace(/\s/g, '')).length;
