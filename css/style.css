@@ -310,3 +310,7 @@ mark { background: var(--accent); color: inherit; border-radius: 12px; padding: 
 .score { font-family: var(--title); font-size: 56px; line-height: 1; background: var(--lemon); border-radius: 24px; padding: 14px 22px; white-space: nowrap; }
 .score small { font-size: 24px; margin-left: 4px; }
 .tbl.games td .field.need { min-width: 76px; width: 76px; }
+
+/* 게임 삭제 */
+.btn.xs.del { color: var(--danger); }
+.sheet .warn { background: var(--lemon); border-radius: 16px; padding: 12px 16px; }

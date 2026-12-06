@@ -148,7 +148,7 @@ TAB.games = () => {
     <p class="muted">아직 전원이 끝내지 않은 열린 게임과 놀이가 이 개수가 되도록 순서대로 엽니다. 쉬는 시간 놀이도 함께 세므로, 열린 놀이를 모두가 표시해야 다음 놀이나 게임이 열려요. 한 번 열린 것은 다시 잠기지 않고 쌓입니다. 개수를 올리면 바로 더 열려요.</p>
   </section>
   <section class="panel"><h2>게임과 놀이 <span class="muted">보드게임 ${games().filter(g => !isBreak(g)).length}종 · 쉬는 시간 놀이 ${games().filter(isBreak).length}종</span></h2>
-    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>종류</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>보상 조건<br>(어울림 %)</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th></tr></thead><tbody>
+    <div class="scroll"><table class="tbl games"><thead><tr><th>순서</th><th>종류</th><th>묶음</th><th>이름</th><th>상태</th><th>참여</th><th>보상 조건<br>(어울림 %)</th><th>설명 영상(유튜브) 또는 링크 주소</th><th>학생에게 공개</th><th></th><th>열기·잠그기</th><th>숨기기</th><th>삭제</th></tr></thead><tbody>
     ${list.map((g, i) => `<tr class="${g.hidden ? 'off' : ''}">
       <td class="nowrap">${i + 1} <button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="-1" aria-label="위로" ${i === 0 ? 'disabled' : ''}>${icon('up', 16)}</button><button class="btn white xs" data-act="gMove" data-id="${g.id}" data-d="1" aria-label="아래로" ${i === list.length - 1 ? 'disabled' : ''}>${icon('down', 16)}</button></td>
       <td><select class="field sm grp" data-ch="gKind" data-id="${g.id}" aria-label="${esc(g.name)} 종류"><option value="board" ${isBreak(g) ? '' : 'selected'}>보드게임</option><option value="break" ${isBreak(g) ? 'selected' : ''}>쉬는 시간</option></select></td>
@@ -162,6 +162,7 @@ TAB.games = () => {
       <td>${urlState(g)}</td>
       <td>${g.hidden ? '' : g.status === 'open' ? `<button class="btn white xs" data-act="gLock" data-id="${g.id}">잠그기</button>` : `<button class="btn primary xs" data-act="gOpen" data-id="${g.id}">지금 열기</button>`}</td>
       <td><button class="btn white xs" data-act="gHide" data-id="${g.id}">${g.hidden ? '다시 보이기' : '숨기기'}</button></td>
+      <td><button class="btn white xs del" data-act="gDelAsk" data-id="${g.id}" aria-label="${esc(g.name)} 삭제">삭제</button></td>
     </tr>`).join('')}
     </tbody></table></div>
     <div class="form-row"><input id="gNew" class="field sm" placeholder="새 게임이나 놀이 이름" data-enter="gAdd" aria-label="새 게임이나 놀이 이름">
@@ -463,6 +464,28 @@ CH.cfgCode = el => {
   const v = el.value.trim();
   if (!v) { toast('인증번호를 비울 수 없어요'); return render(true); }
   return D.updateConfig(c => { c.teacherCode = v; }).then(() => toast('인증번호를 바꿨어요'));
+};
+
+// 게임·놀이 삭제: 잘못 넣었거나 중복으로 넣은 것을 목록에서 지운다. 확인 창을 거친다.
+ACT.gDelAsk = el => openModal({ type: 'gDel', id: el.dataset.id });
+MODALS.gDel = m => {
+  const g = byId(allGames(), m.id);
+  if (!g) return '';
+  const n = new Set([...g.done, ...g.passed]).size;
+  const twins = allGames().filter(x => x.id !== g.id && x.name.replace(/\s/g, '') === g.name.replace(/\s/g, '')).length;
+  return `<div class="sheet narrow" role="dialog" aria-label="삭제 확인">
+  <h2>'${esc(g.name)}'${isBreak(g) ? ' 놀이' : ' 게임'}를 삭제할까요?</h2>
+  <p class="muted">목록에서 완전히 지워지고 되돌릴 수 없어요.${twins ? ` 같은 이름이 목록에 ${twins}개 더 있어요.` : ''}</p>
+  ${n ? `<p class="warn"><b>${n}명</b>의 참여 기록(스탬프·패스)이 있어요. 삭제하면 참여 체크가 함께 사라져요. 써 둔 리뷰는 학생의 '나의 기록'과 CSV에 남아요. 잠깐 빼 두려는 것이라면 '숨기기'를 써 주세요.</p>` : ''}
+  <div class="row8"><button class="btn white" data-act="closeModal">취소</button><button class="btn danger" data-act="gDelGo" data-id="${g.id}">삭제</button></div>
+</div>`;
+};
+ACT.gDelGo = async el => {
+  const id = el.dataset.id, g = byId(allGames(), id);
+  closeModal();
+  if (!g) return;
+  await D.updateGames(gm => { gm.list = gm.list.filter(x => x.id !== id); });
+  toast(`'${g.name}' 삭제했어요`);
 };
 
 ACT.orderAsk = () => openModal({ type: 'orderConfirm' });
