@@ -40,6 +40,13 @@ export function recompute(games, students, cfg, now = Date.now(), gaugePct = 0) 
   return opened;
 }
 
+// 전체 게임: 반 전체가 한꺼번에 하는 게임(스트림스 등). 누구랑 했는지와 매너 칭찬을 받지 않아
+// 어울림 점수와 매너 칭찬 기록에서 빠진다. 교사가 정한 적이 없으면 이름이 스트림스인 게임만 전체 게임으로 본다.
+export const isWhole = g => !!g && g.kind !== 'break' && (g.whole != null ? !!g.whole : String(g.name || '').replace(/\s/g, '') === '스트림스');
+
+// 칭찬 이유 목록. 예전 기록은 이유가 하나(praiseReason)뿐이다.
+export const reasonsOf = r => (Array.isArray(r.praiseReasons) ? r.praiseReasons : (r.praiseReason ? [r.praiseReason] : []));
+
 // ───────── 어울림 ─────────
 // social = { today: '날짜', claims: { 게임id: { 번호: [함께한 친구…] } }, pairs: { '작은번호-큰번호': { n: 만난 날 수, last: '마지막 날짜' } } }
 // claims는 오늘 것만 들고 있다. 같은 날 같은 게임에서 두 사람이 서로를 골랐을 때만 만남으로 인정하기 때문이다.
@@ -63,9 +70,9 @@ export function addClaim(social, date, gameId, no, playedWith) {
 }
 
 // 전체 기록으로 어울림을 처음부터 다시 만든다(리뷰 취소 뒤, 또는 기능을 넣기 전 기록 반영).
-export function buildSocial(reviews, today) {
+export function buildSocial(reviews, today, skipGameIds = []) {
   const social = emptySocial();
-  const live = reviews.filter(r => !r.canceled)
+  const live = reviews.filter(r => !r.canceled && !skipGameIds.includes(r.gameId)) // 전체 게임은 뺀다
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt));
   for (const r of live) addClaim(social, r.date, r.gameId, r.studentNo, r.playedWith || []);
   if (social.today !== today) { social.today = today; social.claims = {}; }

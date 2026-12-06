@@ -266,7 +266,7 @@ const draftKey = id => `bg_draft_${S.me}_${id}`;
 const saveDraft = () => { try { localStorage.setItem(draftKey(S.draft.gameId), JSON.stringify(S.draft)); } catch { /* 임시 저장 실패는 무시 */ } };
 const newDraft = gameId => ({
   gameId, step: 0, playedWith: [], self: [], rating: 0, difficulty: 0, comment: '',
-  praiseTo: null, praiseReason: '', praiseNote: '', pledgeKept: 0, cleanup: []
+  praiseTo: null, praiseReasons: [], praiseNote: '', pledgeKept: 0, cleanup: []
 });
 
 ACT.review = el => {
@@ -279,18 +279,25 @@ ACT.review = el => {
   const a = active();
   d.playedWith = d.playedWith.filter(n => n !== S.me && a.includes(n));
   if (!d.playedWith.includes(d.praiseTo)) d.praiseTo = null;
-  if (!cfg().praiseReasons.includes(d.praiseReason)) d.praiseReason = '';
+  if (d.praiseReason) { d.praiseReasons = [...d.praiseReasons, d.praiseReason]; } // 예전 임시 저장(이유 하나)
+  delete d.praiseReason;
+  d.praiseReasons = cfg().praiseReasons.filter(r => d.praiseReasons.includes(r));
+  d.step = Math.min(d.step, stepsOf(g).length - 1);
   S.draft = d;
   openModal({ type: 'review', sticky: true });
 };
 
+// 리뷰 단계. 전체 게임(스트림스 등)은 '누구랑 했나요'와 '매너마스터 칭찬'을 건너뛴다.
+const stepsOf = g => (L.isWhole(g) ? ['self', 'rate', 'wrap'] : ['with', 'self', 'rate', 'praise', 'wrap']);
+const stepKey = d => stepsOf(game(d.gameId))[d.step];
+
 function stepValid(d) {
   const c = cfg();
-  switch (d.step) {
-    case 0: return d.playedWith.length >= 1;
-    case 1: return c.selfQuestions.every((_, i) => d.self[i] >= 1);
-    case 2: return d.rating >= 1 && d.difficulty >= 1 && L.commentOk(d.comment);
-    case 3: return d.playedWith.includes(d.praiseTo) && !!d.praiseReason;
+  switch (stepKey(d)) {
+    case 'with': return d.playedWith.length >= 1;
+    case 'self': return c.selfQuestions.every((_, i) => d.self[i] >= 1);
+    case 'rate': return d.rating >= 1 && d.difficulty >= 1 && L.commentOk(d.comment);
+    case 'praise': return d.playedWith.includes(d.praiseTo) && d.praiseReasons.length >= 1;
     default: return c.cleanupChecks.every((_, i) => d.cleanup[i]) && (!S.pledge || d.pledgeKept >= 1);
   }
 }
@@ -306,18 +313,18 @@ const FACES = [[3, 'good', '잘했어요'], [2, 'soso', '보통이에요'], [1, 
 const faces = (act, cur, extra = '') => `<div class="faces">${FACES.map(([v, ic, text]) =>
   `<button class="face ${cur === v ? 'on' : ''}" data-act="${act}" data-v="${v}" ${extra} aria-pressed="${cur === v}">${icon(ic, 34)}<span>${text}</span></button>`).join('')}</div>`;
 
-const STEP_TITLES = ['누구랑 했나요?', '협력과 소통 돌아보기', '이 게임 어땠나요?', '매너마스터를 칭찬해요', '약속과 정리 확인'];
+const STEP_TITLES = { with: '누구랑 했나요?', self: '협력과 소통 돌아보기', rate: '이 게임 어땠나요?', praise: '매너마스터를 칭찬해요', wrap: '약속과 정리 확인' };
 const DIFFS = [[1, '쉬워요'], [2, '딱 좋아요'], [3, '어려워요']];
 
-const STEPS = [
-  d => `<p class="lead">같이 한 친구를 모두 눌러요</p>
+const STEPS = {
+  with: d => `<p class="lead">같이 한 친구를 모두 눌러요</p>
     <div class="chips">${active().filter(n => n !== S.me).map(n =>
       `<button class="chip-btn ${d.playedWith.includes(n) ? 'on' : ''}" data-act="rvFriend" data-no="${n}" aria-pressed="${d.playedWith.includes(n)}">${esc(label(n))}</button>`).join('')}</div>`,
 
-  d => cfg().selfQuestions.map((q, i) =>
+  self: d => cfg().selfQuestions.map((q, i) =>
     `<div class="q"><div class="q-text">${i + 1}. ${esc(q)}</div>${faces('rvSelf', d.self[i], `data-q="${i}"`)}</div>`).join(''),
 
-  d => {
+  rate: d => {
     const h = commentHint(d.comment);
     return `<div class="q"><div class="q-text">별점을 눌러요</div>
       <div class="stars">${[1, 2, 3, 4, 5].map(v => `<button class="star ${d.rating >= v ? 'on' : ''}" data-act="rvStar" data-v="${v}" aria-label="별 ${v}개" aria-pressed="${d.rating === v}">${icon('star', 44)}</button>`).join('')}</div></div>
@@ -328,27 +335,27 @@ const STEPS = [
       <div id="rvHint" class="hint ${h.cls}">${h.msg}</div></div>`;
   },
 
-  d => `<div class="q"><div class="q-text">함께한 친구 중 매너가 좋았던 친구 1명을 골라요</div>
+  praise: d => `<div class="q"><div class="q-text">함께한 친구 중 매너가 좋았던 친구 1명을 골라요</div>
       <div class="chips">${d.playedWith.map(n => `<button class="chip-btn ${d.praiseTo === n ? 'on' : ''}" data-act="rvPraiseTo" data-no="${n}" aria-pressed="${d.praiseTo === n}">${esc(label(n))}</button>`).join('')}</div></div>
-    <div class="q"><div class="q-text">어떤 점이 좋았나요?</div>
-      <div class="chips">${cfg().praiseReasons.map(r => `<button class="chip-btn ${d.praiseReason === r ? 'on' : ''}" data-act="rvReason" data-r="${esc(r)}" aria-pressed="${d.praiseReason === r}">${esc(r)}</button>`).join('')}</div></div>
+    <div class="q"><div class="q-text">어떤 점이 좋았나요? <span class="muted">해당하는 것을 모두 골라요</span></div>
+      <div class="chips">${cfg().praiseReasons.map(r => `<button class="chip-btn ${d.praiseReasons.includes(r) ? 'on' : ''}" data-act="rvReason" data-r="${esc(r)}" aria-pressed="${d.praiseReasons.includes(r)}">${esc(r)}</button>`).join('')}</div></div>
     <div class="q"><label class="q-text" for="rvNote">친구에게 한마디 (쓰지 않아도 돼요)</label>
       <input id="rvNote" class="field" maxlength="50" data-in="rvNote" value="${esc(d.praiseNote)}" placeholder="예: 끝까지 같이 정리해 줘서 고마워!"></div>`,
 
-  d => `${S.pledge ? `<div class="q"><div class="q-text">오늘 고른 약속을 지켰나요?</div><div class="quote">${esc(S.pledge.text)}</div>${faces('rvKept', d.pledgeKept)}</div>` : ''}
+  wrap: d => `${S.pledge ? `<div class="q"><div class="q-text">오늘 고른 약속을 지켰나요?</div><div class="quote">${esc(S.pledge.text)}</div>${faces('rvKept', d.pledgeKept)}</div>` : ''}
     <div class="q"><div class="q-text">정리를 확인하고 모두 눌러요</div>
       <div class="checks">${cfg().cleanupChecks.map((c, i) => `<button class="check ${d.cleanup[i] ? 'on' : ''}" data-act="rvClean" data-i="${i}" aria-pressed="${!!d.cleanup[i]}"><span class="box">${icon('check', 24)}</span>${esc(c)}</button>`).join('')}</div></div>`
-];
+};
 
 MODALS.review = () => {
-  const d = S.draft, g = game(d.gameId), last = d.step === STEPS.length - 1;
+  const d = S.draft, g = game(d.gameId), keys = stepsOf(g), key = keys[d.step], last = d.step === keys.length - 1;
   return `<div class="sheet tall" role="dialog" aria-label="리뷰 쓰기">
     <header class="sheet-head">
-      <div><div class="muted">${esc(g ? g.name : '')} 리뷰 · ${d.step + 1}/${STEPS.length}</div><h2>${STEP_TITLES[d.step]}</h2></div>
+      <div><div class="muted">${esc(g ? g.name : '')} 리뷰 · ${d.step + 1}/${keys.length}</div><h2>${STEP_TITLES[key]}</h2></div>
       <button class="btn white sm" data-act="closeReview">나중에 쓰기</button>
     </header>
-    <div class="steps" aria-hidden="true">${STEPS.map((_, i) => `<i class="${i <= d.step ? 'on' : ''}"></i>`).join('')}</div>
-    <div class="sheet-body">${STEPS[d.step](d)}</div>
+    <div class="steps" aria-hidden="true">${keys.map((_, i) => `<i class="${i <= d.step ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="sheet-body">${STEPS[key](d)}</div>
     <footer class="sheet-foot">
       ${d.step > 0 ? `<button class="btn white big" data-act="rvPrev">이전</button>` : '<span></span>'}
       <button class="btn primary big" id="rvNext" data-act="${last ? 'rvSubmit' : 'rvNext'}" ${stepValid(d) ? '' : 'disabled'}>${last ? '제출하고 스탬프 받기' : '다음'}</button>
@@ -367,7 +374,9 @@ ACT.rvSelf = el => { S.draft.self[Number(el.dataset.q)] = Number(el.dataset.v); 
 ACT.rvStar = el => { S.draft.rating = Number(el.dataset.v); touch(); };
 ACT.rvDiff = el => { S.draft.difficulty = Number(el.dataset.v); touch(); };
 ACT.rvPraiseTo = el => { S.draft.praiseTo = Number(el.dataset.no); touch(); };
-ACT.rvReason = el => { S.draft.praiseReason = el.dataset.r; touch(); };
+// 칭찬 이유는 여러 개를 고를 수 있다(다시 누르면 빠진다). 설정에 적힌 순서대로 담는다.
+const toggleReason = (cur, r) => cfg().praiseReasons.filter(x => (x === r ? !cur.includes(x) : cur.includes(x)));
+ACT.rvReason = el => { S.draft.praiseReasons = toggleReason(S.draft.praiseReasons, el.dataset.r); touch(); };
 ACT.rvKept = el => { S.draft.pledgeKept = Number(el.dataset.v); touch(); };
 ACT.rvClean = el => { const i = Number(el.dataset.i); S.draft.cleanup[i] = !S.draft.cleanup[i]; touch(); };
 ACT.rvPrev = () => { S.draft.step = Math.max(0, S.draft.step - 1); touch(); };
@@ -392,10 +401,10 @@ ACT.rvSubmit = async () => {
   try {
     const doc = await D.submitReview({
       gameId: d.gameId, gameName: g ? g.name : '', studentNo: S.me,
-      playedWith: [...d.playedWith],
+      playedWith: L.isWhole(g) ? [] : [...d.playedWith],
       self: c.selfQuestions.map((_, i) => d.self[i] || 0),
       rating: d.rating, difficulty: d.difficulty, comment: d.comment.trim(),
-      praiseTo: d.praiseTo, praiseReason: d.praiseReason, praiseNote: d.praiseNote.trim(),
+      praiseTo: d.praiseTo, praiseReasons: [...d.praiseReasons], praiseReason: d.praiseReasons.join(', '), praiseNote: d.praiseNote.trim(),
       pledgeText: S.pledge ? S.pledge.text : '', pledgeKept: S.pledge ? d.pledgeKept : 0,
       cleanup: c.cleanupChecks.map((_, i) => !!d.cleanup[i])
     });
@@ -420,7 +429,7 @@ MODALS.done = m => `<div class="sheet narrow center" role="dialog" aria-label="�
 ACT.breakMark = el => {
   const g = game(el.dataset.id);
   if (!g || g.hidden || g.status !== 'open') return toast('지금은 표시할 수 없는 놀이예요');
-  S.bm = { gameId: g.id, playedWith: [], praiseTo: null, praiseReason: '' };
+  S.bm = { gameId: g.id, playedWith: [], praiseTo: null, praiseReasons: [] };
   openModal({ type: 'breakMark', sticky: true });
 };
 
@@ -436,26 +445,26 @@ MODALS.breakMark = () => {
       `<button class="chip-btn ${d.playedWith.includes(n) ? 'on' : ''}" data-act="bmFriend" data-no="${n}" aria-pressed="${d.playedWith.includes(n)}">${esc(label(n))}</button>`).join('')}</div>
     ${d.playedWith.length ? `<div class="q"><div class="q-text">매너가 좋았던 친구가 있나요? <span class="muted">고르지 않아도 돼요</span></div>
       <div class="chips">${d.playedWith.map(n => `<button class="chip-btn ${d.praiseTo === n ? 'on' : ''}" data-act="bmPraiseTo" data-no="${n}" aria-pressed="${d.praiseTo === n}">${esc(label(n))}</button>`).join('')}</div>
-      ${d.praiseTo ? `<div class="chips">${cfg().praiseReasons.map(r => `<button class="chip-btn ${d.praiseReason === r ? 'on' : ''}" data-act="bmReason" data-r="${esc(r)}" aria-pressed="${d.praiseReason === r}">${esc(r)}</button>`).join('')}</div>` : ''}
+      ${d.praiseTo ? `<div class="q-text">어떤 점이 좋았나요? <span class="muted">해당하는 것을 모두 골라요</span></div><div class="chips">${cfg().praiseReasons.map(r => `<button class="chip-btn ${d.praiseReasons.includes(r) ? 'on' : ''}" data-act="bmReason" data-r="${esc(r)}" aria-pressed="${d.praiseReasons.includes(r)}">${esc(r)}</button>`).join('')}</div>` : ''}
     </div>` : ''}
     <button class="btn primary big wide" data-act="bmSubmit" ${bmValid(d) ? '' : 'disabled'}>했어요 표시하기</button>
   </div>`;
 };
 // 친구를 1명 이상 고르고, 칭찬할 친구를 골랐다면 이유도 골라야 한다.
-const bmValid = d => d.playedWith.length > 0 && (!d.praiseTo || !!d.praiseReason);
+const bmValid = d => d.playedWith.length > 0 && (!d.praiseTo || d.praiseReasons.length > 0);
 
 ACT.bmFriend = el => {
   const d = S.bm, n = Number(el.dataset.no);
   d.playedWith = d.playedWith.includes(n) ? d.playedWith.filter(x => x !== n) : [...d.playedWith, n];
-  if (!d.playedWith.includes(d.praiseTo)) { d.praiseTo = null; d.praiseReason = ''; }
+  if (!d.playedWith.includes(d.praiseTo)) { d.praiseTo = null; d.praiseReasons = []; }
   renderModal();
 };
 ACT.bmPraiseTo = el => {
   const d = S.bm, n = Number(el.dataset.no);
-  if (d.praiseTo === n) { d.praiseTo = null; d.praiseReason = ''; } else d.praiseTo = n; // 다시 누르면 고르기 취소
+  if (d.praiseTo === n) { d.praiseTo = null; d.praiseReasons = []; } else d.praiseTo = n; // 다시 누르면 고르기 취소
   renderModal();
 };
-ACT.bmReason = el => { S.bm.praiseReason = el.dataset.r; renderModal(); };
+ACT.bmReason = el => { S.bm.praiseReasons = toggleReason(S.bm.praiseReasons, el.dataset.r); renderModal(); };
 
 ACT.bmSubmit = async () => {
   const d = S.bm;
@@ -466,7 +475,7 @@ ACT.bmSubmit = async () => {
     const doc = await D.submitReview({
       kind: 'break', gameId: d.gameId, gameName: g ? g.name : '', studentNo: S.me,
       playedWith: [...d.playedWith], self: [], rating: 0, difficulty: 0, comment: '',
-      praiseTo: d.praiseTo, praiseReason: d.praiseTo ? d.praiseReason : '', praiseNote: '',
+      praiseTo: d.praiseTo, praiseReasons: d.praiseTo ? [...d.praiseReasons] : [], praiseReason: d.praiseTo ? d.praiseReasons.join(', ') : '', praiseNote: '',
       pledgeText: S.pledge ? S.pledge.text : '', pledgeKept: 0, cleanup: []
     });
     S.bm = null; S.rec = null;
@@ -511,7 +520,7 @@ VIEWS.record = () => {
   let body = '<p class="empty">불러오는 중이에요…</p>';
   if (r) {
     const reasons = {};
-    r.praise.forEach(p => { reasons[p.praiseReason] = (reasons[p.praiseReason] || 0) + 1; });
+    r.praise.forEach(p => L.reasonsOf(p).forEach(k => { reasons[k] = (reasons[k] || 0) + 1; }));
     const qs = cfg().selfQuestions;
     const avgs = qs.map((_, i) => {
       const vals = r.mine.map(x => (x.self || [])[i]).filter(v => v >= 1);

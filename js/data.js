@@ -12,7 +12,7 @@
 // 게임 상태를 문서 하나(app/games)에 모아 두어, 리뷰 제출과 '다음 게임 열기'가
 // 한 트랜잭션에서 처리되고 학생 기기는 문서 하나만 구독하면 된다.
 import * as L from './logic.js';
-import { seedConfig, seedGames, seedStudents, newGame, LEGACY_GROUPS, DEFAULT_GROUPS, OLD_GROUPS, OLD_PRAISE_REASONS } from './seed.js';
+import { seedConfig, seedGames, seedStudents, newGame, LEGACY_GROUPS, DEFAULT_GROUPS, OLD_GROUPS, OLD_PRAISE_REASONS, OLD_SELF_QUESTIONS } from './seed.js';
 
 const P = { cfg: 'app/config', games: 'app/games', students: 'app/students', social: 'app/social' };
 let A = null;
@@ -47,6 +47,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export function migrateConfig(cfg) {
   let changed = false;
   if (same(cfg.praiseReasons, OLD_PRAISE_REASONS)) { cfg.praiseReasons = seedConfig().praiseReasons; changed = true; }
+  if (same(cfg.selfQuestions, OLD_SELF_QUESTIONS)) { cfg.selfQuestions = seedConfig().selfQuestions; changed = true; }
   if (same(cfg.groups, OLD_GROUPS)) { cfg.groups = [...DEFAULT_GROUPS]; changed = true; }
   return changed;
 }
@@ -117,8 +118,13 @@ export function submitReview(r) {
     const isFirst = !g.done.includes(r.studentNo);
     const id = isFirst ? `${r.gameId}_${r.studentNo}` : `${r.gameId}_${r.studentNo}_${now}`;
     const doc = { ...r, id, isFirst, canceled: false, praiseHidden: false, createdAt: now, date: L.todayKey() };
+    if (L.isWhole(g)) {
+      // 전체 게임은 누구랑 했는지와 매너 칭찬을 남기지 않는다(어울림·매너 기록에서 제외).
+      Object.assign(doc, { whole: true, playedWith: [], praiseTo: null, praiseReasons: [], praiseReason: '', praiseNote: '' });
+    } else {
+      L.addClaim(d.social, doc.date, r.gameId, r.studentNo, r.playedWith || []); // 어울림 기록
+    }
     t.set('reviews/' + id, doc);
-    L.addClaim(d.social, doc.date, r.gameId, r.studentNo, r.playedWith || []); // 어울림 기록
     if (isFirst) {
       g.done.push(r.studentNo);
       g.passed = g.passed.filter(n => n !== r.studentNo); // 패스였다면 리뷰로 바뀐다
@@ -129,7 +135,12 @@ export function submitReview(r) {
 
 const live = rows => rows.filter(r => !r.canceled).sort((a, b) => b.createdAt - a.createdAt);
 export const myReviews = async no => live(await A.queryEq('reviews', 'studentNo', no));
-export const praiseFor = async no => live(await A.queryEq('reviews', 'praiseTo', no)).filter(r => !r.praiseHidden);
+// 전체 게임에서 받은 칭찬(전체 게임으로 정하기 전에 쓴 리뷰)은 세지 않는다.
+export const wholeIds = () => state.games.list.filter(L.isWhole).map(g => g.id);
+export const praiseFor = async no => {
+  const skip = wholeIds();
+  return live(await A.queryEq('reviews', 'praiseTo', no)).filter(r => !r.praiseHidden && !skip.includes(r.gameId));
+};
 
 export const getPledge = (date, no) => A.getDoc(`pledges/${date}_${no}`);
 export function setPledge(date, no, text) {
@@ -155,7 +166,7 @@ export function cancelReview(review) {
 
 // 전체 리뷰로 어울림 기록을 다시 만든다. 리뷰를 취소한 뒤나, 이 기능을 넣기 전 기록을 반영할 때 쓴다.
 export async function rebuildSocial() {
-  const built = L.buildSocial(await A.getAll('reviews'), L.todayKey());
+  const built = L.buildSocial(await A.getAll('reviews'), L.todayKey(), wholeIds());
   await mutate(d => { d.social = built; });
 }
 
